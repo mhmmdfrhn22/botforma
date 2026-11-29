@@ -15,7 +15,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python research/export_data.py 5y
+      - run: python -m research.export_data 5y
       - name: Commit ke branch data
         run: |
           git config user.name "github-actions[bot]"
