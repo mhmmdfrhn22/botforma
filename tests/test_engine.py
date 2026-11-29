@@ -145,3 +145,15 @@ def test_strategy_backtests_match_live_rules():
     assert abs(last["net"] * 100 - strategies.gap_result(live, FEES)) < 1e-9
     b = strategies.bsjp_trades(engine.prepare({"B": synth.breakout()})["B"], BSJP_CFG, FEES)
     assert b["net"].notna().all()
+
+
+def test_gap_max_entry_guard_and_watchlist():
+    df = synth.gap_down()
+    prep = engine.prepare({"GAPX": df})
+    r = strategies.gap_signals(prep, GAP_CFG, 2_500_000, 50_000, FEES["buy"])[0]
+    assert r["trigger"] <= r["max_entry"] < r["open"] * 1.03
+    assert r["too_late"]  # synth close = open +4%, di atas batas open +2%
+    # daftar pantau pagi: dihitung dari baris kemarin (yang merah)
+    assert strategies.gap_watchlist(prep, GAP_CFG, i=-2) == ["GAPX"]
+    green = engine.prepare({"G": synth.gap_down(prev_chg=0.03)})
+    assert strategies.gap_watchlist(green, GAP_CFG, i=-2) == []

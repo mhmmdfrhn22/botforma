@@ -121,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
         if gap_on:
             g = strategies.gap_signals(prepared, gcfg, capital, risk, fees["buy"])
             print(f"\n== {gcfg.get('label', 'Gap Down Rebound')} (berdasarkan bar terakhir) ==")
-            print(pd.DataFrame(g)[["ticker", "prev_close", "open", "gap_pct", "trigger", "sl", "price", "triggered"]].to_string(index=False) if g else "tidak ada")
+            print(pd.DataFrame(g)[["ticker", "prev_close", "open", "gap_pct", "trigger", "max_entry", "sl", "price", "triggered", "too_late"]].to_string(index=False) if g else "tidak ada")
         if bsjp_on:
             b = strategies.bsjp_signals(prepared, bcfg, capital, fees["buy"])
             print(f"\n== {bcfg.get('label', 'BSJP')} (berdasarkan bar terakhir) ==")
@@ -187,7 +187,8 @@ def main(argv: list[str] | None = None) -> int:
     elif args.mode == "premarket":
         idx = -2 if has_today else -1  # pagi hari bar terakhir = kemarin
         sells = strategies.bsjp_signals(prepared, bcfg, capital, fees["buy"], i=idx) if bsjp_on else []
-        msgs.append(report.morning_message(now, sells, latest, pos_status, gcfg if gap_on else None))
+        watch = strategies.gap_watchlist(prepared, gcfg, i=idx) if gap_on else []
+        msgs.append(report.morning_message(now, sells, latest, pos_status, gcfg if gap_on else None, watch))
         extra = preset_summary("📋 <b>Watchlist preset skor</b>", f"Berdasarkan penutupan {latest}.")
         if extra:
             msgs.append(extra)

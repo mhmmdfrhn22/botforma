@@ -102,16 +102,22 @@ def _lot_line(r: dict) -> str:
 def gap_message(now: datetime, items: list[dict], cfg: dict) -> str:
     parts = [
         f"🔻 <b>{escape(cfg.get('label', 'Gap Down Rebound'))}</b> · {now:%H:%M} WIB",
-        "<i>Pasang beli otomatis di harga trigger. Kalau kena, jual sebelum penutupan hari ini "
-        "(15.45–15.50). Tidak kena trigger = tidak beli.</i>",
+        "<i>Data bot telat ±15–30 menit, jadi cek harga di Stockbit. Beli hanya di antara trigger dan batas maks. "
+        "Kalau kena, jual sebelum penutupan hari ini (15.45–15.50).</i>",
     ]
     for i, r in enumerate(items, 1):
         sl_pct = (r["sl"] / r["trigger"] - 1) * 100
-        status = " ✅ sudah lewat trigger" if r["triggered"] else ""
+        zona = rp(r["trigger"]) if r["max_entry"] == r["trigger"] else f"{rp(r['trigger'])}–{rp(r['max_entry'])}"
+        if r.get("too_late"):
+            status = f"\n    ❌ Sudah di atas batas {rp(r['max_entry'])}. SKIP, kecuali di Stockbit harganya turun lagi ke zona."
+        elif r["triggered"]:
+            status = "\n    ✅ Sudah lewat trigger, masih di zona beli"
+        else:
+            status = "\n    ⏳ Belum kena trigger, pasang Auto Order"
         parts.append(
             f"{i}. <b>{r['ticker']}</b> buka {rp(r['open'])} ({pct(r['gap_pct'])} dari {rp(r['prev_close'])}) · "
-            f"sekarang {rp(r['price'])}{status}\n"
-            f"    Trigger beli <b>{rp(r['trigger'])}</b> · SL {rp(r['sl'])} ({pct(sl_pct)})\n"
+            f"terakhir {rp(r['price'])}{status}\n"
+            f"    Zona beli <b>{zona}</b> · SL {rp(r['sl'])} ({pct(sl_pct)})\n"
             f"    {_lot_line(r)}"
         )
     if cfg.get("note"):
@@ -146,7 +152,13 @@ def bsjp_message(now: datetime, items: list[dict], gap_open: list[dict], cfg: di
 
 
 def morning_message(
-    now: datetime, sells: list[dict], based_on: str, holdings: list[str], gap_cfg: dict | None, extra: str = ""
+    now: datetime,
+    sells: list[dict],
+    based_on: str,
+    holdings: list[str],
+    gap_cfg: dict | None,
+    watch: list[str] | None = None,
+    extra: str = "",
 ) -> str:
     parts = [f"🌅 <b>Pagi</b> · {tanggal(now)}"]
     if sells:
@@ -157,10 +169,19 @@ def morning_message(
     else:
         parts.append(f"Tidak ada sinyal BSJP dari penutupan {based_on}.")
     if gap_cfg and gap_cfg.get("enabled", True):
+        lo, hi = abs(float(gap_cfg.get("gap_max_pct", -4))), abs(float(gap_cfg.get("gap_min_pct", -14)))
+        tp, mx = float(gap_cfg.get("trigger_pct", 1)), float(gap_cfg.get("max_entry_pct", 2))
+        sl = float(gap_cfg.get("sl_pct", 8))
+        g = lambda x: f"{x:g}".replace(".", ",")  # noqa: E731
         parts.append(
-            f"🔻 Sinyal {escape(gap_cfg.get('label', 'Gap Down Rebound'))} dikirim antara 09.05 dan "
-            f"{gap_cfg.get('until', '10:00').replace(':', '.')} kalau ada saham yang dibuka anjlok."
+            f"🔻 <b>Gap Down jam 09.00</b> · buka <b>Top Losers</b> di Stockbit. Saham dari daftar di bawah yang "
+            f"<b>dibuka turun {g(lo)}–{g(hi)}%</b>:\n"
+            f"• pasang beli otomatis di <b>open + {g(tp)}%</b>, jangan beli di atas <b>open + {g(mx)}%</b>\n"
+            f"• SL {g(sl)}% di bawah harga beli, jual sebelum 15.50\n"
+            f"Notif bot ±09.20 sebagai cadangan (datanya telat)."
         )
+        if watch:
+            parts.append(f"<b>Daftar pantau ({len(watch)} saham, likuid & kemarin merah):</b>\n" + " · ".join(watch))
     if extra:
         parts.append(extra)
     if holdings:

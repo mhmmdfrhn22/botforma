@@ -9,12 +9,13 @@ gap_rebound:
   gap_max_pct: -4
   prev_change_max_pct: 0    # kemarin harus merah/flat (gap setelah hari hijau sering karena ex-dividen/berita)
   trigger_pct: 1            # beli kalau harga naik ke open + 1% (konfirmasi mantul)
+  max_entry_pct: 2          # jangan beli di atas open + 2% (di atas itu keunggulannya cepat hilang)
   sl_pct: 8                 # cut loss 8% di bawah harga beli
   min_avg_value: 5.0e9      # rata2 nilai transaksi 20 hari minimal Rp5 M
   min_price: 50
   until: "10:00"            # sinyal hanya dikirim sebelum jam ini (setelah itu sudah basi)
   max_alerts: 6
-  note: "Backtest 2022–2026: rata-rata +2,1%/trade setelah fee, menang 57%, positif tiap tahun."
+  note: "Backtest 2022–2026 beli di open+1%: rata-rata +2,1%/trade setelah fee, menang 57%. Beli di open+3% tinggal ±1%, di open+5% sudah rugi."
 
 bsjp:
   enabled: true

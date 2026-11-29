@@ -43,6 +43,7 @@ def gap_signals(prepared: dict[str, pd.DataFrame], cfg: dict, capital: float, ri
     gmin, gmax = float(cfg.get("gap_min_pct", -14)) / 100, float(cfg.get("gap_max_pct", -4)) / 100
     prev_max = float(cfg.get("prev_change_max_pct", 0))
     trig_pct = float(cfg.get("trigger_pct", 1)) / 100
+    max_pct = float(cfg.get("max_entry_pct", 2)) / 100
     sl_pct = float(cfg.get("sl_pct", 8)) / 100
     for t, df in prepared.items():
         if len(df) < 3:
@@ -55,6 +56,7 @@ def gap_signals(prepared: dict[str, pd.DataFrame], cfg: dict, capital: float, ri
         if not (gmin < gap <= gmax) or not (prev["chg_pct"] <= prev_max):
             continue
         trigger = float(round_up(op * (1 + trig_pct)))
+        max_entry = max(trigger, float(round_down(op * (1 + max_pct))))
         sl = float(round_down(trigger * (1 - sl_pct)))
         lots = _lots(trigger, sl, capital, risk, buy_fee)
         out.append(
@@ -67,6 +69,8 @@ def gap_signals(prepared: dict[str, pd.DataFrame], cfg: dict, capital: float, ri
                 "low": float(today["Low"]),
                 "gap_pct": gap * 100,
                 "trigger": trigger,
+                "max_entry": max_entry,
+                "too_late": float(today["Close"]) > max_entry,
                 "sl": sl,
                 "triggered": float(today["High"]) >= trigger,
                 "avg_val20": float(today["avg_val20"]),
@@ -75,6 +79,22 @@ def gap_signals(prepared: dict[str, pd.DataFrame], cfg: dict, capital: float, ri
         )
     out.sort(key=lambda r: r["gap_pct"])  # gap paling dalam dulu (paling kuat di backtest)
     return out
+
+
+def gap_watchlist(prepared: dict[str, pd.DataFrame], cfg: dict, i: int = -1) -> list[str]:
+    """Saham yang besok bisa jadi sinyal Gap Down: likuid dan hari ini (baris i) merah/flat."""
+    out = []
+    prev_max = float(cfg.get("prev_change_max_pct", 0))
+    for t, df in prepared.items():
+        if len(df) < abs(i) + 1:
+            continue
+        row = df.iloc[i]
+        val = df["value"].iloc[: len(df) + i + 1].tail(20)
+        if len(val) < 10 or val.mean() < float(cfg.get("min_avg_value", 5e9)):
+            continue
+        if float(row["Close"]) >= float(cfg.get("min_price", 50)) and row["chg_pct"] <= prev_max:
+            out.append(t)
+    return sorted(out)
 
 
 def bsjp_signals(prepared: dict[str, pd.DataFrame], cfg: dict, capital: float, buy_fee: float, i: int = -1) -> list[dict]:

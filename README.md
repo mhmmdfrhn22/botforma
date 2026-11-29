@@ -9,7 +9,7 @@ Strateginya **bukan tebakan**: dipilih dari uji data asli 5 tahun (Nov 2021 – 
 ### 🔻 Gap Down Rebound (daytrade)
 Saham likuid yang **kemarin merah** lalu pagi ini **dibuka turun 4–14%**. Pembukaan BEI sering "kebanting" oleh order panik di pre-opening, lalu memantul di sesi reguler.
 
-- **Beli:** pasang beli otomatis di **trigger = harga open + 1%**. Tidak kena trigger = tidak beli.
+- **Beli:** pasang beli otomatis di **trigger = harga open + 1%**, maksimal open + 2%. Tidak kena trigger = tidak beli.
 - **Jual:** sebelum penutupan hari itu (15.45–15.50). **SL 8%** di bawah harga beli.
 - **Backtest:** 3.086 transaksi, menang 57%, rata-rata **+2,1% per transaksi** setelah fee (median +1,2%). Positif tiap tahun: 2022 +2,3% · 2023 +3,0% · 2024 +3,6% · 2025 +1,6% · 2026 +1,3%.
 - 10% transaksi terburuk rugi ≥6%, 10% terbaik untung ≥10,5%.
@@ -28,8 +28,8 @@ Preset skor teknikal (breakout + volume + EMA + RSI + MACD, beli besok pagi) **r
 
 | Jam WIB | Isi |
 |---|---|
-| 08.30 | **Pagi**: daftar BSJP kemarin yang dijual di pembukaan, status portofolio |
-| 09.05 – 09.50, tiap 15 menit | **Sinyal Gap Down Rebound** (trigger beli, SL, jumlah lot) |
+| 08.30 | **Pagi**: BSJP kemarin yang dijual di pembukaan, **daftar pantau Gap Down**, status portofolio |
+| 09.05 – 09.50, tiap 15 menit | Notif cadangan Gap Down Rebound (zona beli, SL, lot) |
 | 10.05 – 14.05, tiap jam | Alert portofolio (kena SL/TP, tren patah, balik modal) |
 | 15.40 | **Kandidat BSJP** + pengingat jual posisi Gap Down |
 | 16.15 | **Rekap**: hasil tiap sinyal hari ini kalau diikuti (sudah termasuk fee) |
@@ -39,10 +39,12 @@ Satu saham hanya dikirim sekali per hari, jadi tidak spam.
 
 ## Cara eksekusi di Stockbit
 
-**Gap Down Rebound** (pesan jam 09.05–09.50):
-1. Pasang **Auto Order → Price Trigger**: beli kalau harga ≥ trigger. Kalau di pesan tertulis "✅ sudah lewat trigger", beli langsung selama harga belum lari jauh (backtest tetap positif walau beli 2–3% di atas open).
-2. Setelah beli, pasang **Stop Loss** di harga SL dari pesan.
-3. Jam 15.40 bot mengingatkan; jual sebelum 15.50. Jangan dibawa menginap.
+**Gap Down Rebound.** Data bot telat ±15–30 menit, dan backtest menunjukkan harga beli sangat menentukan (beli di open+1%: +2,6%/trade · open+2%: +1,8% · open+3%: +1,1% · open+5%: −0,4%). Jadi jangan menunggu notif bot:
+1. Jam 08.30 bot kirim **daftar pantau**: saham likuid yang kemarin merah.
+2. Jam 09.00 buka **Top Losers** di Stockbit (real-time). Saham dari daftar pantau yang dibuka turun 4–14% = sinyal.
+3. Pasang **Auto Order → Price Trigger** beli di **open + 1%**. Jangan beli di atas **open + 2%**.
+4. Setelah beli, pasang **Stop Loss** 8% di bawah harga beli. Jual sebelum 15.50, jangan dibawa menginap (bot mengingatkan jam 15.40).
+5. Notif bot (±09.20) jadi cadangan: isinya zona beli, SL, lot, dan tanda ❌ kalau harga di data bot sudah lewat batas.
 
 **BSJP** (pesan jam 15.40):
 1. Antre beli di pre-closing (15.50–16.00) di harga sekitar harga terakhir, atau di post-trading (16.01–16.15) di harga penutupan.
@@ -82,7 +84,7 @@ GitHub Actions gratis **tanpa batas** untuk repo publik, dan **2.000 menit/bulan
 
 ## Yang perlu kamu tahu
 
-- **Data dari Yahoo Finance** (gratis), sudah dicek cocok dengan data resmi IDX. Harga live di Yahoo bisa telat beberapa menit dari Stockbit, jadi sinyal Gap Down kadang baru masuk jam 09.20. Selalu cek harga di Stockbit sebelum beli.
+- **Data dari Yahoo Finance** (gratis), sudah dicek cocok dengan data resmi IDX. Harga live-nya telat ±10–15 menit, ditambah jadwal GitHub yang bisa molor. Karena itu eksekusi Gap Down pakai Top Losers Stockbit jam 09.00, notif bot hanya cadangan. Selalu cek harga di Stockbit sebelum beli.
 - **Jadwal GitHub bisa molor** 5–20 menit saat server GitHub sibuk, kadang satu jadwal terlewat. Pesan BSJP dijadwalkan 15.40 supaya masih ada waktu sebelum pre-closing.
 - **Backtest bukan jaminan.** Edge Gap Down mengecil di 2025–2026 (+1,3–1,6%) dibanding 2022–2024 (+2,3–3,6%). Rekap 16.15 dan backtest mingguan memperlihatkan kalau edge-nya mulai hilang.
 - **Libur bursa:** sinyal intraday dan ringkasan sore otomatis diam kalau tidak ada candle hari itu. Pesan pagi jalan sebelum bursa buka jadi tidak bisa mendeteksi libur sendiri; isi tanggal libur di `holidays` di `config/settings.yaml` supaya ikut diam.

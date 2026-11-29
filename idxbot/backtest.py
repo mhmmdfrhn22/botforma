@@ -280,6 +280,18 @@ def main(argv: list[str] | None = None) -> int:
         if not tr.empty:
             tr.to_csv(ROOT / "output" / f"bt_trades_{key}.csv", index=False)
         text, s = strategy_block(cfg.get("label", key), cfg, tr)
+        if key == "gap_rebound" and s.get("trades"):
+            sens = []
+            for k in (1, 2, 3, 5):
+                c2 = {**cfg, "trigger_pct": k}
+                t2 = [fn(df, c2, fees) for df in prepared.values()]
+                t2 = pd.concat([x for x in t2 if not x.empty], ignore_index=True)
+                s2 = strategies.summarize(t2)
+                sens.append((k, s2))
+            text += "\n- Kalau belinya telat (data bot delay): " + " · ".join(
+                f"open+{k}%: {pct(s2.get('avg', 0), 2)}" for k, s2 in sens
+            )
+            s["sens"] = sens
         blocks.append(text)
         strat_sum.append((cfg.get("label", key), s))
 
@@ -308,6 +320,11 @@ def main(argv: list[str] | None = None) -> int:
             lines.append(
                 f"<b>{label}</b>: {s['trades']} trade, menang {pct(s['winrate'], 0, sign=False)}, "
                 f"rata2 <b>{pct(s['avg'], 2)}</b>/trade (median {pct(s['median'], 2)})\nPer tahun: {yrs}"
+                + (
+                    "\nKalau beli telat: " + " · ".join(f"open+{k}%: {pct(x.get('avg', 0), 1)}" for k, x in s["sens"])
+                    if s.get("sens")
+                    else ""
+                )
             )
         for p, s in preset_sum:
             c, b = s["current"], s["baseline"]
