@@ -88,3 +88,114 @@ def summary_message(
     if holdings:
         parts.append("<b>━━ Portofolio ━━</b>\n" + "\n".join(holdings))
     return "\n\n".join(parts)
+
+
+# ---------- strategi ----------
+
+def _lot_line(r: dict) -> str:
+    s = f"All-in {r['allin']} lot"
+    if r.get("risk_lots") is not None and r["risk_lots"] != r["allin"]:
+        s += f" · versi aman {r['risk_lots']} lot (risiko {rb(r['risk_rp'])})"
+    return s
+
+
+def gap_message(now: datetime, items: list[dict], cfg: dict) -> str:
+    parts = [
+        f"🔻 <b>{escape(cfg.get('label', 'Gap Down Rebound'))}</b> · {now:%H:%M} WIB",
+        "<i>Pasang beli otomatis di harga trigger. Kalau kena, jual sebelum penutupan hari ini "
+        "(15.45–15.50). Tidak kena trigger = tidak beli.</i>",
+    ]
+    for i, r in enumerate(items, 1):
+        sl_pct = (r["sl"] / r["trigger"] - 1) * 100
+        status = " ✅ sudah lewat trigger" if r["triggered"] else ""
+        parts.append(
+            f"{i}. <b>{r['ticker']}</b> buka {rp(r['open'])} ({pct(r['gap_pct'])} dari {rp(r['prev_close'])}) · "
+            f"sekarang {rp(r['price'])}{status}\n"
+            f"    Trigger beli <b>{rp(r['trigger'])}</b> · SL {rp(r['sl'])} ({pct(sl_pct)})\n"
+            f"    {_lot_line(r)}"
+        )
+    if cfg.get("note"):
+        parts.append(f"<i>{escape(cfg['note'])}</i>")
+    return "\n\n".join(parts)
+
+
+def bsjp_message(now: datetime, items: list[dict], gap_open: list[dict], cfg: dict) -> str:
+    parts = [f"🌙 <b>{escape(cfg.get('label', 'BSJP'))}</b> · {now:%H:%M} WIB"]
+    if gap_open:
+        parts.append(
+            "⏰ <b>Jual posisi Gap Down hari ini sebelum tutup:</b> "
+            + ", ".join(f"{r['ticker']} (sekarang {rp(r['price'])})" for r in gap_open)
+        )
+    if items:
+        parts.append(
+            "<i>Beli di harga penutupan (pre-closing 15.50–16.00 atau post-trading 16.01–16.15). "
+            "Jual besok di pembukaan (pre-opening 08.45–08.58).</i>"
+        )
+        parts.append(
+            "\n".join(
+                f"{i}. <b>{r['ticker']}</b> {rp(r['price'])} ({pct(r['chg_pct'])}) · "
+                f"transaksi {big(r['avg_val20'])}/hari · all-in {r['allin']} lot"
+                for i, r in enumerate(items, 1)
+            )
+        )
+        if cfg.get("note"):
+            parts.append(f"<i>{escape(cfg['note'])}</i>")
+    else:
+        parts.append("Tidak ada kandidat BSJP hari ini. WAIT AND SEE.")
+    return "\n\n".join(parts)
+
+
+def morning_message(
+    now: datetime, sells: list[dict], based_on: str, holdings: list[str], gap_cfg: dict | None, extra: str = ""
+) -> str:
+    parts = [f"🌅 <b>Pagi</b> · {tanggal(now)}"]
+    if sells:
+        parts.append(
+            "⏰ <b>Kalau kemarin beli BSJP, jual di pembukaan</b> (pre-opening 08.45–08.58): "
+            + ", ".join(f"{r['ticker']} ({rp(r['price'])})" for r in sells)
+        )
+    else:
+        parts.append(f"Tidak ada sinyal BSJP dari penutupan {based_on}.")
+    if gap_cfg and gap_cfg.get("enabled", True):
+        parts.append(
+            f"🔻 Sinyal {escape(gap_cfg.get('label', 'Gap Down Rebound'))} dikirim antara 09.05 dan "
+            f"{gap_cfg.get('until', '10:00').replace(':', '.')} kalau ada saham yang dibuka anjlok."
+        )
+    if extra:
+        parts.append(extra)
+    if holdings:
+        parts.append("<b>━━ Portofolio ━━</b>\n" + "\n".join(holdings))
+    return "\n\n".join(parts)
+
+
+def close_message(
+    now: datetime, gap_today: list[dict], gap_results: list, bsjp_y: list[dict], holdings: list[str], extra: str = ""
+) -> str:
+    parts = [f"🌇 <b>Rekap hari ini</b> · {tanggal(now)}"]
+    if gap_today:
+        lines, got = [], []
+        for r, res in zip(gap_today, gap_results):
+            if res is None:
+                lines.append(f"• {r['ticker']}: tidak kena trigger {rp(r['trigger'])} (high {rp(r['high'])})")
+            else:
+                got.append(res)
+                how = "kena SL" if r["low"] <= r["sl"] else f"tutup {rp(r['price'])}"
+                lines.append(f"• {r['ticker']}: beli {rp(r['trigger'])} → {how}: <b>{pct(res)}</b>")
+        avg = f" · rata2 <b>{pct(sum(got) / len(got))}</b>" if got else ""
+        parts.append(
+            f"<b>Gap Down Rebound</b>: {len(gap_today)} sinyal, {len(got)} kena trigger{avg}\n" + "\n".join(lines)
+        )
+    else:
+        parts.append("<b>Gap Down Rebound</b>: tidak ada sinyal hari ini.")
+    if bsjp_y:
+        avg = sum(r["result"] for r in bsjp_y) / len(bsjp_y)
+        parts.append(
+            f"<b>BSJP kemarin → jual open hari ini</b>: rata2 <b>{pct(avg)}</b>\n"
+            + "\n".join(f"• {r['ticker']}: {rp(r['price'])} → {rp(r['open_next'])}: {pct(r['result'])}" for r in bsjp_y)
+        )
+    if extra:
+        parts.append(extra)
+    if holdings:
+        parts.append("<b>━━ Portofolio ━━</b>\n" + "\n".join(holdings))
+    parts.append("<i>Angka sudah termasuk fee beli 0,15% + jual 0,25%.</i>")
+    return "\n\n".join(parts)

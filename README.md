@@ -1,48 +1,54 @@
 # IDX Signal Bot
 
-Bot pemindai **semua saham BEI (843 kode)** yang kirim sinyal **BUY / SELL / WAIT** ke Telegram, lengkap dengan entry, SL, TP, jumlah lot, dan alasan teknikalnya. Jalan otomatis di GitHub Actions, tanpa server, tanpa biaya.
+Bot pemindai **semua saham BEI (843 kode)** yang kirim sinyal trading ke Telegram. Jalan otomatis di GitHub Actions, tanpa server, tanpa biaya.
 
-```
-🟢 BOOM 465 (+8,0%) · skor 7/10
-Entry 465 · SL 452 (−2,8%)
-TP1 492 (+5,8%) · TP2 505 (+8,6%)
-Lot 38 (risiko Rp49rb) · all-in 53 lot (risiko Rp69rb)
-✅ Tembus high 20 hari (431)
-✅ Volume 4,1x rata-rata
-✅ EMA5 > EMA20 > EMA50
-...
-```
+Strateginya **bukan tebakan**: dipilih dari uji data asli 5 tahun (Nov 2021 – Nov 2026, data Yahoo yang dicocokkan dengan data resmi IDX), setelah fee Stockbit.
+
+## Dua strategi
+
+### 🔻 Gap Down Rebound (daytrade)
+Saham likuid yang **kemarin merah** lalu pagi ini **dibuka turun 4–14%**. Pembukaan BEI sering "kebanting" oleh order panik di pre-opening, lalu memantul di sesi reguler.
+
+- **Beli:** pasang beli otomatis di **trigger = harga open + 1%**. Tidak kena trigger = tidak beli.
+- **Jual:** sebelum penutupan hari itu (15.45–15.50). **SL 8%** di bawah harga beli.
+- **Backtest:** 3.086 transaksi, menang 57%, rata-rata **+2,1% per transaksi** setelah fee (median +1,2%). Positif tiap tahun: 2022 +2,3% · 2023 +3,0% · 2024 +3,6% · 2025 +1,6% · 2026 +1,3%.
+- 10% transaksi terburuk rugi ≥6%, 10% terbaik untung ≥10,5%.
+
+### 🌙 BSJP (beli sore jual pagi)
+Saham likuid yang hari ini **naik 7–30% tapi tidak tutup di harga tertinggi** (bukan ARA terkunci, jadi masih bisa dibeli).
+
+- **Beli:** di harga penutupan (pre-closing 15.50–16.00 atau post-trading 16.01–16.15).
+- **Jual:** besok di pembukaan (pre-opening 08.45–08.58). Jangan ditahan: dari open ke close rata-rata justru turun.
+- **Backtest:** 6.268 transaksi, menang 55%, rata-rata **+0,27% per transaksi** setelah fee. Tipis tapi positif tiap tahun.
+
+### Yang tidak lolos uji
+Preset skor teknikal (breakout + volume + EMA + RSI + MACD, beli besok pagi) **rugi** di data asli: rata-rata −0,8% sampai −1,3% per transaksi, makin tinggi skor makin rugi. Pola di BEI: saham yang naik kencang biasanya naik lagi di **pembukaan** besoknya, lalu dijual sepanjang hari. Jadi beli di pagi hari setelah sinyal = beli di puncak. Preset ini dimatikan (`presets_enabled: []`), filenya tetap ada di `config/presets.yaml` untuk eksperimen.
 
 ## Jadwal kiriman (hari bursa)
 
 | Jam WIB | Isi |
 |---|---|
-| 08.30 | **Watchlist pagi**: kondisi pasar (berapa saham naik vs turun, jumlah sinyal BUY per preset), top kandidat tiap preset dari data penutupan kemarin, status portofolio |
-| 09.05 – 15.50, tiap 15 menit | **Sinyal BUY baru** saat market jalan (pakai harga & volume live), plus alert portofolio (kena SL/TP, tren patah) |
-| 16.15 | **Ringkasan penutupan**: kandidat untuk besok + status portofolio |
-| Sabtu 10.00 | **Backtest mingguan** ke Telegram |
+| 08.30 | **Pagi**: daftar BSJP kemarin yang dijual di pembukaan, status portofolio |
+| 09.05 – 09.50, tiap 15 menit | **Sinyal Gap Down Rebound** (trigger beli, SL, jumlah lot) |
+| 10.05 – 14.05, tiap jam | Alert portofolio (kena SL/TP, tren patah, balik modal) |
+| 15.40 | **Kandidat BSJP** + pengingat jual posisi Gap Down |
+| 16.15 | **Rekap**: hasil tiap sinyal hari ini kalau diikuti (sudah termasuk fee) |
+| Sabtu 10.00 | Backtest mingguan ke Telegram |
 
-Satu saham hanya di-alert sekali per hari per preset, jadi tidak spam.
+Satu saham hanya dikirim sekali per hari, jadi tidak spam.
 
-## Cara kerja skor
+## Cara eksekusi di Stockbit
 
-Tiap preset adalah kumpulan aturan teknikal. Tiap aturan memberi poin **+** (mendukung beli), **−** (melawan), atau **0**, dikali bobotnya, lalu dijumlah:
+**Gap Down Rebound** (pesan jam 09.05–09.50):
+1. Pasang **Auto Order → Price Trigger**: beli kalau harga ≥ trigger. Kalau di pesan tertulis "✅ sudah lewat trigger", beli langsung selama harga belum lari jauh (backtest tetap positif walau beli 2–3% di atas open).
+2. Setelah beli, pasang **Stop Loss** di harga SL dari pesan.
+3. Jam 15.40 bot mengingatkan; jual sebelum 15.50. Jangan dibawa menginap.
 
-- **BUY** → skor ≥ threshold BUY **dan** lolos filter (likuiditas, harga minimum, volatilitas)
-- **SELL** → skor ≤ threshold SELL (teknikal sudah rusak; kalau pegang, pertimbangkan keluar)
-- **WAIT** → di antaranya
+**BSJP** (pesan jam 15.40):
+1. Antre beli di pre-closing (15.50–16.00) di harga sekitar harga terakhir, atau di post-trading (16.01–16.15) di harga penutupan.
+2. Besok pagi, pasang jual di pre-opening (08.45–08.58). Bot mengingatkan jam 08.30.
 
-SL dihitung dari ATR (seberapa liar saham itu biasanya bergerak), dibatasi persentase minimum/maksimum, lalu dibulatkan ke fraksi harga BEI. TP = kelipatan jarak SL (R). Lot dihitung supaya rugi kalau kena SL ≈ `risk_per_trade`; versi all-in ikut ditampilkan.
-
-### 3 preset bawaan
-
-| Preset | Untuk apa | Aturan utama | BUY kalau skor ≥ |
-|---|---|---|---|
-| `momentum5` **Momentum 5%** | Daytrade saham liar yang bisa jalan 5%+ sehari. Hanya saham dengan ATR ≥ 3,5% dan nilai transaksi ≥ Rp5 M/hari | Tembus high 20 hari, volume meledak, EMA berjejer naik, RSI kuat tapi belum gila, MACD naik, ADX tren, tutup dekat high. Minus kalau Stochastic > 95 | 7 dari 10 |
-| `swing_trend` **Swing Tren** | Tahan 2–10 hari di saham yang sedang uptrend | MA berjejer (EMA20 > EMA50 > SMA200), pullback ke EMA20, RSI sehat, MACD naik, candle hijau | 6 dari 9 |
-| `rebound` **Rebound** | Pantulan dari oversold | RSI baru naik dari bawah 30, Stochastic cross up dari bawah 25, tutup di atas EMA5, candle hijau, volume naik | 5 dari 8 |
-
-Semua bisa diubah di `config/presets.yaml` (bobot, parameter, threshold, aturan exit). Daftar aturan yang tersedia dan artinya ada di komentar file itu. Mau bikin preset baru: salin satu blok, ganti nama, lalu tambahkan namanya ke `presets_enabled` di `config/settings.yaml`.
+Jumlah lot di pesan: **all-in** dari `capital`, dan **versi aman** supaya rugi kalau kena SL ≈ `risk_per_trade`.
 
 ## Setup (sekitar 15 menit)
 
@@ -65,28 +71,30 @@ Semua bisa diubah di `config/presets.yaml` (bobot, parameter, threshold, aturan 
    - `TELEGRAM_CHAT_ID` = chat id (boleh beberapa, pisahkan koma)
    - `PORTFOLIO_YAML` (opsional) = isi portofolio, format sama seperti `config/portfolio.yaml`. Kalau diisi, ini yang dipakai, jadi isi portofolio tidak perlu ada di repo.
 3. Tab **Actions** → aktifkan workflow kalau diminta.
-4. Tes manual: **Actions → IDX Signals → Run workflow**, pilih mode `premarket`, centang `force`. Dalam 2–3 menit pesan masuk ke Telegram.
+4. Tes manual: **Actions → IDX Signals → Run workflow**, pilih mode `bsjp` atau `close`, centang `force`. Dalam 2–3 menit pesan masuk ke Telegram.
 5. Jalankan juga **Actions → Backtest → Run workflow** sekali supaya kamu tahu seberapa bagus preset di data asli (lihat bagian Backtest).
 
 ### Repo publik atau privat?
-GitHub Actions gratis **tanpa batas** untuk repo publik, dan **2.000 menit/bulan** untuk repo privat. Bot ini kira-kira makan 2–3 menit per jalan × 30 jalan per hari bursa ≈ **1.300–2.000 menit/bulan**, mepet dengan kuota privat.
+GitHub Actions gratis **tanpa batas** untuk repo publik, dan **2.000 menit/bulan** untuk repo privat. Bot ini jalan 12 kali per hari bursa × 2–3 menit ≈ **600–800 menit/bulan**, masih muat di kuota privat.
 
 - **Publik (paling aman soal kuota):** token tetap aman di Secrets. Taruh portofolio di secret `PORTFOLIO_YAML` dan kosongkan `config/portfolio.yaml` (`positions: []`). Catatan: GitHub mematikan jadwal otomatis kalau repo publik tidak ada aktivitas 60 hari; cukup commit kecil atau klik "Enable" lagi.
-- **Privat:** pantau di Settings → Billing. Kalau mendekati batas, ubah interval jadi 30 menit: di `.github/workflows/signals.yml` ganti `"5,20,35,50 2-8 * * 1-5"` jadi `"5,35 2-8 * * 1-5"`.
+- **Privat:** aman untuk jadwal sekarang. Pantau di Settings → Billing kalau kamu menambah jadwal.
 
 ## Yang perlu kamu tahu
 
-- **Data dari Yahoo Finance** (gratis). Harga BEI di Yahoo bisa telat beberapa menit dari Stockbit, jadi selalu cek harga di Stockbit sebelum klik beli. Entry di pesan adalah harga saat scan.
-- **Jadwal GitHub bisa molor** 5–20 menit saat server GitHub sibuk, kadang satu jadwal terlewat. Untuk daytrade yang butuh detik-detik, ini alat penyaring, bukan pengganti melihat chart.
-- **Libur bursa:** sinyal intraday dan ringkasan sore otomatis diam kalau tidak ada candle hari itu. Watchlist pagi jalan sebelum bursa buka jadi tidak bisa mendeteksi libur sendiri; isi tanggal libur di `holidays` di `config/settings.yaml` supaya ikut diam.
+- **Data dari Yahoo Finance** (gratis), sudah dicek cocok dengan data resmi IDX. Harga live di Yahoo bisa telat beberapa menit dari Stockbit, jadi sinyal Gap Down kadang baru masuk jam 09.20. Selalu cek harga di Stockbit sebelum beli.
+- **Jadwal GitHub bisa molor** 5–20 menit saat server GitHub sibuk, kadang satu jadwal terlewat. Pesan BSJP dijadwalkan 15.40 supaya masih ada waktu sebelum pre-closing.
+- **Backtest bukan jaminan.** Edge Gap Down mengecil di 2025–2026 (+1,3–1,6%) dibanding 2022–2024 (+2,3–3,6%). Rekap 16.15 dan backtest mingguan memperlihatkan kalau edge-nya mulai hilang.
+- **Libur bursa:** sinyal intraday dan ringkasan sore otomatis diam kalau tidak ada candle hari itu. Pesan pagi jalan sebelum bursa buka jadi tidak bisa mendeteksi libur sendiri; isi tanggal libur di `holidays` di `config/settings.yaml` supaya ikut diam.
 - **Saham baru IPO / kode baru:** tambahkan ke `config/tickers.txt`. Saham dengan histori < 60 hari dilewati (indikatornya belum valid).
 
 ## Ubah pengaturan
 
 | File | Isi |
 |---|---|
-| `config/settings.yaml` | Modal, risiko per transaksi, fee, preset aktif, jumlah alert, jam bursa, libur |
-| `config/presets.yaml` | Aturan, bobot, threshold, filter, dan SL/TP tiap preset |
+| `config/strategies.yaml` | Parameter Gap Down Rebound & BSJP (batas gap, trigger, SL, likuiditas, jam) |
+| `config/settings.yaml` | Modal, risiko per transaksi, fee, jam bursa, libur, preset skor aktif |
+| `config/presets.yaml` | Preset skor teknikal (dimatikan karena rugi di backtest) |
 | `config/portfolio.yaml` | Saham yang kamu pegang (harga rata-rata, lot, SL/TP opsional) |
 | `config/tickers.txt` | Daftar saham yang dipindai |
 
@@ -95,42 +103,37 @@ Ubah file → commit → berlaku di jadwal berikutnya.
 ## Backtest
 
 ```bash
-python -m idxbot.backtest                                   # 3 tahun, gaya daytrade, semua preset
-python -m idxbot.backtest --style swing --hold 5            # tahan maksimal 5 hari
-python -m idxbot.backtest --presets momentum5 --period 5y
+python -m idxbot.backtest                           # 5 tahun, kedua strategi
+python -m idxbot.backtest --presets momentum5       # ikut uji preset skor
 ```
 
-Simulasinya: sinyal muncul di penutupan hari H → beli di **open H+1** → keluar di SL, TP1, atau close (daytrade) / maksimal N hari (swing). Kalau dalam satu hari low menyentuh SL dan high menyentuh TP, dianggap **kena SL duluan** (asumsi paling pesimis). Fee Stockbit ikut dihitung.
-
-Cara baca laporannya:
-- Bandingkan baris threshold dengan baris **Baseline** (beli semua saham yang lolos filter tanpa lihat skor). Kalau preset tidak lebih baik dari baseline, skornya belum memberi keunggulan dan perlu diubah.
-- Lihat threshold mana yang **rata-rata net per trade** paling tinggi dengan jumlah transaksi masih cukup banyak, lalu pasang angka itu di `presets.yaml`.
-- Baris **Aturan 1 saham/hari, all-in** = simulasi kalau tiap hari kamu hanya beli satu saham dengan skor tertinggi, all-in modal 2,5 jt, bunga berbunga. Perhatikan *drawdown*-nya: itu penurunan modal terdalam yang harus kamu tahan secara mental.
-- Backtest ini menguji pola "sinyal sore, beli besok pagi" (watchlist 08.30). Sinyal intraday masuk di tengah hari di harga yang berbeda, jadi hasil nyatanya bisa beda.
+- **Gap Down Rebound:** beli di trigger (open + 1%, dibulatkan ke fraksi harga) hanya kalau high hari itu menyentuh trigger; keluar di SL kalau low menyentuh SL (dianggap kena duluan), selain itu di close.
+- **BSJP:** beli di close hari sinyal, jual di open hari berikutnya.
+- Fee Stockbit (beli 0,15%, jual 0,25%) ikut dihitung. Daftar saham = yang listing sekarang (saham yang sudah delisting tidak ikut).
+- Hasil per transaksi tersimpan di `output/bt_trades_*.csv` (unduh dari Artifacts di halaman run).
 
 ## Jalan di laptop (opsional)
 
 ```bash
 pip install -r requirements.txt
-python -m idxbot.run --mode premarket --force --dry-run     # cetak ke layar, tidak kirim Telegram
-python -m idxbot.run --mode intraday --tickers BUMI,DEWA,ANTM --force
-python -m idxbot.run --mode scan                            # simpan semua hasil ke output/*.csv
+python -m idxbot.run --mode bsjp --force --dry-run          # cetak ke layar, tidak kirim Telegram
+python -m idxbot.run --mode scan --force                    # semua sinyal dari bar terakhir
 python -m pytest -q                                         # tes (tanpa internet)
 ```
 
-Hasil lengkap tiap scan (skor semua saham, semua preset) tersimpan di `output/signals_*.csv`. Di GitHub, file ini bisa diunduh dari halaman run (bagian Artifacts).
 
 ## Struktur kode
 
 ```
 idxbot/
   indicators.py  EMA, SMA, RSI, MACD, Stochastic, ATR, ADX, volume pace
-  scoring.py     aturan, preset, skor, SL/TP, lot
+  strategies.py  Gap Down Rebound & BSJP (sinyal live + backtest)
+  scoring.py     preset skor teknikal (opsional)
   engine.py      jalankan semua preset ke semua saham
-  run.py         alur intraday / premarket / close
+  run.py         alur premarket / intraday / bsjp / close
   portfolio.py   alert untuk saham yang dipegang
   report.py      format pesan Telegram
-  backtest.py    uji preset ke data historis
+  backtest.py    uji strategi & preset ke data historis
   data.py        unduh data Yahoo per kelompok
   session.py     jam bursa WIB
   state.py       catatan anti-spam harian

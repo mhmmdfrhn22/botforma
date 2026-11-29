@@ -36,6 +36,10 @@ def presets(enabled: list[str] | None = None) -> list[Preset]:
     return out
 
 
+def strategies() -> dict:
+    return _load("strategies.yaml")
+
+
 def portfolio() -> list[dict]:
     """Posisi yang dipantau. Kalau secret PORTFOLIO_YAML diisi, isinya dipakai
     (supaya repo bisa publik tanpa memperlihatkan isi portofolio)."""

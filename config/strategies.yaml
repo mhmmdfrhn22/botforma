@@ -1,0 +1,28 @@
+# Strategi utama bot. Angka default = hasil uji data asli BEI 2022–2026.
+# Ubah angka di sini kalau mau eksperimen, lalu cek dampaknya di workflow Backtest.
+
+gap_rebound:
+  enabled: true
+  label: "Gap Down Rebound"
+  # Saham dibuka turun antara 4% dan 14% dari penutupan kemarin
+  gap_min_pct: -14          # lebih dalam dari ini biasanya aksi korporasi / data aneh, dilewati
+  gap_max_pct: -4
+  prev_change_max_pct: 0    # kemarin harus merah/flat (gap setelah hari hijau sering karena ex-dividen/berita)
+  trigger_pct: 1            # beli kalau harga naik ke open + 1% (konfirmasi mantul)
+  sl_pct: 8                 # cut loss 8% di bawah harga beli
+  min_avg_value: 5.0e9      # rata2 nilai transaksi 20 hari minimal Rp5 M
+  min_price: 50
+  until: "10:00"            # sinyal hanya dikirim sebelum jam ini (setelah itu sudah basi)
+  max_alerts: 6
+  note: "Backtest 2022–2026: rata-rata +2,1%/trade setelah fee, menang 57%, positif tiap tahun."
+
+bsjp:
+  enabled: true
+  label: "BSJP (beli sore jual pagi)"
+  change_min_pct: 7         # hari ini naik lebih dari 7%
+  change_max_pct: 30
+  # otomatis: harga sekarang harus di bawah high hari ini (bukan ARA terkunci, jadi bisa dibeli)
+  min_avg_value: 5.0e9
+  min_price: 50
+  max_alerts: 8
+  note: "Backtest 2022–2026: rata-rata +0,3%/trade setelah fee, menang 55%. Untung tipis, jangan ditahan lewat pembukaan."

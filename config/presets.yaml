@@ -1,3 +1,8 @@
+# CATATAN (29 Nov 2026): ketiga preset di bawah DIUJI ke data asli BEI 2022–2026 dan RUGI
+# (beli di open besok setelah sinyal, jual di close/SL/TP). Makanya dimatikan di settings.yaml.
+# Strategi yang dipakai sekarang ada di config/strategies.yaml.
+# File ini disimpan untuk eksperimen: aktifkan lewat presets_enabled lalu cek di workflow Backtest.
+#
 # =============================================================================
 # PRESET KOMBINASI TEKNIKAL
 # -----------------------------------------------------------------------------

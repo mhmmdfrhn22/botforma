@@ -7,11 +7,13 @@ fees:
   buy: 0.0015
   sell: 0.0025
 
-# Preset yang aktif (lihat config/presets.yaml)
-presets_enabled: [momentum5, swing_trend, rebound]
+# Strategi utama ada di config/strategies.yaml (Gap Down Rebound & BSJP).
+# Preset skor di config/presets.yaml TIDAK lolos backtest data asli 2022–2026 (rugi), jadi dimatikan.
+# Kalau mau tetap lihat sebagai watchlist, isi misalnya: [momentum5]
+presets_enabled: []
 
 alerts:
-  max_per_run: 6            # maksimal sinyal BUY baru per kiriman intraday, per preset
+  max_per_run: 6            # (preset skor) maksimal sinyal BUY baru per kiriman
   summary_top: 8            # jumlah kandidat di ringkasan pagi & sore, per preset
   min_score_margin: 0       # sinyal BUY harus >= threshold + margin (naikkan kalau terlalu banyak)
   realert_after_minutes: 0  # 0 = tiap saham hanya di-alert sekali per hari per preset

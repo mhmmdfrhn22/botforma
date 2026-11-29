@@ -38,3 +38,15 @@ def universe(end=None) -> dict[str, pd.DataFrame]:
     out["BOOM"] = breakout(end=end)
     out["TPIA"] = random_walk(start=2000, drift=-0.002, seed=99, end=end, base_volume=50_000_000)
     return out
+
+
+def gap_down(n=300, seed=7, end=None, gap=-0.06, prev_chg=-0.02):
+    """Kemarin merah, hari ini dibuka turun `gap` lalu memantul ke atas trigger."""
+    df = random_walk(n, start=500, vol=0.02, seed=seed, end=end, base_volume=40_000_000)
+    i1, i0 = df.index[-1], df.index[-2]
+    pc2 = df["Close"].iloc[-3]
+    pc = round(pc2 * (1 + prev_chg))
+    df.loc[i0, ["Open", "High", "Low", "Close"]] = [pc2, pc2 * 1.005, pc * 0.995, pc]
+    op = round(pc * (1 + gap))
+    df.loc[i1, ["Open", "Low", "High", "Close"]] = [op, op, op * 1.05, op * 1.04]
+    return df

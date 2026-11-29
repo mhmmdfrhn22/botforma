@@ -1,9 +1,9 @@
-"""Backtest preset ke data historis.
+"""Backtest strategi (Gap Down Rebound, BSJP) dan preset skor ke data historis.
 
 Contoh:
-  python -m idxbot.backtest                         # 3 tahun, semua preset, gaya daytrade
-  python -m idxbot.backtest --style swing --hold 5  # tahan maksimal 5 hari
-  python -m idxbot.backtest --presets momentum5 --telegram
+  python -m idxbot.backtest                         # 5 tahun, Gap Down Rebound + BSJP
+  python -m idxbot.backtest --presets momentum5     # ikut uji preset skor
+  python -m idxbot.backtest --telegram
 
 Cara simulasi (pakai data harian):
   - Sinyal muncul di penutupan hari H (skor >= threshold dan lolos filter).
@@ -28,7 +28,7 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 
-from . import config, data, engine, telegram
+from . import config, data, engine, strategies, telegram
 from .config import ROOT
 from .fmt import pct, rb, rp
 from .scoring import Preset, evaluate
@@ -216,21 +216,42 @@ def run_preset(prepared: dict, p: Preset, style: str, hold: int, fees: dict, cap
     return "\n".join(lines), summary
 
 
+def strategy_block(name: str, cfg: dict, trades: pd.DataFrame) -> tuple[str, dict]:
+    s = strategies.summarize(trades)
+    if not s.get("trades"):
+        return f"### {name}\n\nTidak ada transaksi.", s
+    years = " · ".join(f"{y}: {pct(m, 2)} ({n})" for y, (n, m) in s["by_year"].items())
+    text = "\n".join(
+        [
+            f"### {name}",
+            "",
+            f"- Transaksi: {s['trades']} (rata2 {s['per_day']:.1f} per hari yang ada sinyal)".replace(".", ",", 1),
+            f"- Winrate: {pct(s['winrate'], sign=False)}",
+            f"- Rata2 net per transaksi: **{pct(s['avg'], 2)}** · median {pct(s['median'], 2)}",
+            f"- 10% transaksi terburuk ≤ {pct(s['p10'], 1)} · 10% terbaik ≥ {pct(s['p90'], 1)}",
+            f"- Per tahun (rata2 net, jumlah transaksi): {years}",
+        ]
+    )
+    return text, s
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Backtest preset IDX Signal Bot")
-    ap.add_argument("--period", default="3y")
-    ap.add_argument("--style", default="daytrade", choices=["daytrade", "swing"])
-    ap.add_argument("--hold", type=int, default=5, help="maks hari tahan untuk gaya swing")
-    ap.add_argument("--presets")
+    ap = argparse.ArgumentParser(description="Backtest IDX Signal Bot")
+    ap.add_argument("--period", default="5y")
+    ap.add_argument("--style", default="daytrade", choices=["daytrade", "swing"], help="(preset skor) gaya keluar")
+    ap.add_argument("--hold", type=int, default=5, help="(preset skor) maks hari tahan untuk gaya swing")
+    ap.add_argument("--presets", help="preset skor yang ikut diuji, dipisah koma (default: yang aktif di settings)")
     ap.add_argument("--tickers")
     ap.add_argument("--telegram", action="store_true", help="kirim ringkasan ke Telegram")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
     st = config.settings()
+    strat = config.strategies()
     fees = st.get("fees", {"buy": 0.0015, "sell": 0.0025})
     capital = float(st.get("capital", 2_500_000))
-    presets = config.presets(args.presets.split(",") if args.presets else st.get("presets_enabled"))
+    enabled = args.presets.split(",") if args.presets else (st.get("presets_enabled") or [])
+    presets = config.presets(enabled) if enabled else []
     tickers = [t.strip().upper() for t in args.tickers.split(",")] if args.tickers else config.tickers()
 
     raw = data.download(tickers, period=args.period, chunk_size=int(st.get("data", {}).get("chunk_size", 150)))
@@ -240,35 +261,62 @@ def main(argv: list[str] | None = None) -> int:
     start = min((d.index[0] for d in prepared.values()), default=None)
     end = max((d.index[-1] for d in prepared.values()), default=None)
     head = [
-        f"# Hasil backtest ({args.style}{', tahan ≤' + str(args.hold) + ' hari' if args.style == 'swing' else ''})",
-        f"Data {len(prepared)} saham, {start:%d %b %Y} s/d {end:%d %b %Y}. Fee beli {pct(fees['buy']*100, 2, sign=False)}, jual {pct(fees['sell']*100, 2, sign=False)}." if start is not None else "",
+        "# Hasil backtest",
+        f"Data {len(prepared)} saham, {start:%d %b %Y} s/d {end:%d %b %Y}. "
+        f"Fee beli {pct(fees['buy']*100, 2, sign=False)}, jual {pct(fees['sell']*100, 2, sign=False)}."
+        if start is not None
+        else "",
+        "",
+        "## Strategi utama",
         "",
     ]
-    blocks, summaries = [], []
-    for p in presets:
-        log.info("Backtest %s ...", p.key)
-        text, s = run_preset(prepared, p, args.style, args.hold, fees, capital)
+    blocks, strat_sum = [], []
+    for key, fn in (("gap_rebound", strategies.gap_trades), ("bsjp", strategies.bsjp_trades)):
+        cfg = strat.get(key) or {}
+        if not cfg.get("enabled", True):
+            continue
+        tr = [fn(df, cfg, fees).assign(ticker=t) for t, df in prepared.items()]
+        tr = pd.concat([x for x in tr if not x.empty], ignore_index=True) if tr else pd.DataFrame()
+        if not tr.empty:
+            tr.to_csv(ROOT / "output" / f"bt_trades_{key}.csv", index=False)
+        text, s = strategy_block(cfg.get("label", key), cfg, tr)
         blocks.append(text)
-        summaries.append((p, s))
+        strat_sum.append((cfg.get("label", key), s))
+
+    preset_sum = []
+    if presets:
+        blocks.append(f"## Preset skor ({args.style}{', tahan ≤' + str(args.hold) + ' hari' if args.style == 'swing' else ''})")
+        for p in presets:
+            log.info("Backtest %s ...", p.key)
+            text, s = run_preset(prepared, p, args.style, args.hold, fees, capital)
+            blocks.append(text)
+            preset_sum.append((p, s))
+
     report_md = "\n".join(head) + "\n\n".join(blocks) + "\n"
-    out = ROOT / "output" / f"backtest_{args.style}_{datetime.now():%Y%m%d_%H%M}.md"
+    out = ROOT / "output" / f"backtest_{datetime.now():%Y%m%d_%H%M}.md"
     out.write_text(report_md, encoding="utf-8")
     print(report_md)
     print(f"Laporan tersimpan: {out}")
 
     if args.telegram:
-        lines = [f"🧪 <b>Backtest {args.style}</b> · {len(prepared)} saham"]
-        for p, s in summaries:
-            c, b, t1 = s["current"], s["baseline"], s["top1"]
-            if not c.get("trades"):
-                lines.append(f"<b>{p.label}</b>: tidak ada sinyal.")
+        lines = [f"🧪 <b>Backtest</b> · {len(prepared)} saham · {start:%Y}–{end:%Y}" if start is not None else "🧪 <b>Backtest</b>"]
+        for label, s in strat_sum:
+            if not s.get("trades"):
+                lines.append(f"<b>{label}</b>: tidak ada transaksi.")
                 continue
+            yrs = " · ".join(f"{y}: {pct(m, 1)}" for y, (n, m) in s["by_year"].items())
             lines.append(
-                f"<b>{p.label}</b> (skor ≥{p.buy:g}): {c['trades']} trade, winrate {pct(c['winrate'], sign=False)}, "
-                f"rata2 {pct(c['avg'], 2)}/trade vs baseline {pct(b.get('avg', 0), 2)}"
-                + (f"\n1 saham/hari: modal {rb(capital)} → Rp{rp(t1['final'])}, DD {pct(t1['max_dd'])}" if t1.get("days") else "")
-                + (f"\nThreshold terbaik: {s['best_threshold']:g}" if s["best_threshold"] is not None else "")
+                f"<b>{label}</b>: {s['trades']} trade, menang {pct(s['winrate'], 0, sign=False)}, "
+                f"rata2 <b>{pct(s['avg'], 2)}</b>/trade (median {pct(s['median'], 2)})\nPer tahun: {yrs}"
             )
+        for p, s in preset_sum:
+            c, b = s["current"], s["baseline"]
+            if c.get("trades"):
+                lines.append(
+                    f"<b>{p.label}</b> (skor ≥{p.buy:g}): {c['trades']} trade, menang {pct(c['winrate'], 0, sign=False)}, "
+                    f"rata2 {pct(c['avg'], 2)}/trade vs baseline {pct(b.get('avg', 0), 2)}"
+                )
+        lines.append("<i>Net = setelah fee beli 0,15% + jual 0,25%.</i>")
         telegram.send("\n\n".join(lines))
     return 0
 

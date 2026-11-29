@@ -7,7 +7,7 @@ from datetime import datetime
 import numpy as np
 import pytest
 
-from idxbot import backtest, config, engine, indicators, run, session, ticks
+from idxbot import backtest, config, engine, indicators, run, session, strategies, ticks
 from idxbot.scoring import compute_levels, evaluate, position_size
 from tests import synth
 
@@ -76,11 +76,14 @@ def test_run_dry_end_to_end(monkeypatch, capsys):
     monkeypatch.setattr("idxbot.config.tickers", lambda path=None: list(u))
     monkeypatch.setattr("idxbot.config.portfolio", lambda: [{"ticker": "TPIA", "avg_price": 1950, "lots": 23}])
     monkeypatch.setattr("idxbot.state.STATE_FILE", __import__("pathlib").Path("/tmp/idxbot_test_state.json"))
+    assert run.main(["--mode", "bsjp", "--force", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "BSJP" in out and "BOOM" in out  # BOOM +8%, tutup di bawah high
     assert run.main(["--mode", "premarket", "--force", "--dry-run"]) == 0
     out = capsys.readouterr().out
-    assert "Watchlist hari ini" in out
-    assert "BOOM" in out
-    assert "TPIA" in out
+    assert "Pagi" in out and "TPIA" in out
+    assert run.main(["--mode", "close", "--force", "--dry-run"]) == 0
+    assert "Rekap hari ini" in capsys.readouterr().out
 
 
 def test_backtest_finds_no_edge_on_random_data():
@@ -97,3 +100,48 @@ def test_backtest_finds_no_edge_on_random_data():
             allt.append(tr["net"].to_numpy())
     net = np.concatenate(allt)
     assert net.mean() < 0.002
+
+
+FEES = {"buy": 0.0015, "sell": 0.0025}
+GAP_CFG = config.strategies()["gap_rebound"]
+BSJP_CFG = config.strategies()["bsjp"]
+
+
+def test_gap_signal_detected_and_levels():
+    prep = engine.prepare({"GAPX": synth.gap_down()})
+    sig = strategies.gap_signals(prep, GAP_CFG, 2_500_000, 50_000, FEES["buy"])
+    assert [r["ticker"] for r in sig] == ["GAPX"]
+    r = sig[0]
+    assert r["trigger"] > r["open"] and r["sl"] < r["trigger"]
+    assert r["trigger"] % ticks.tick_size(r["trigger"]) == 0
+    assert r["triggered"] and r["allin"] >= r["risk_lots"] > 0
+    assert strategies.gap_result(r, FEES) > 0
+
+
+def test_gap_signal_skips_after_green_day_and_shallow_gap():
+    green = engine.prepare({"G": synth.gap_down(prev_chg=0.03)})
+    shallow = engine.prepare({"S": synth.gap_down(gap=-0.02)})
+    assert strategies.gap_signals(green, GAP_CFG, 2_500_000, 50_000, 0.0015) == []
+    assert strategies.gap_signals(shallow, GAP_CFG, 2_500_000, 50_000, 0.0015) == []
+
+
+def test_bsjp_excludes_close_at_high():
+    df = synth.breakout()
+    prep = engine.prepare({"B": df})
+    assert [r["ticker"] for r in strategies.bsjp_signals(prep, BSJP_CFG, 2_500_000, 0.0015)] == ["B"]
+    df2 = df.copy()
+    df2.loc[df2.index[-1], "High"] = df2["Close"].iloc[-1]  # tutup di high = mungkin ARA terkunci
+    prep2 = engine.prepare({"B": df2})
+    assert strategies.bsjp_signals(prep2, BSJP_CFG, 2_500_000, 0.0015) == []
+
+
+def test_strategy_backtests_match_live_rules():
+    df = synth.gap_down()
+    prep = engine.prepare({"GAPX": df})["GAPX"]
+    tr = strategies.gap_trades(prep, GAP_CFG, FEES)
+    live = strategies.gap_signals({"GAPX": prep}, GAP_CFG, 2_500_000, 50_000, FEES["buy"])[0]
+    last = tr[tr["date"] == prep.index[-1]].iloc[0]
+    assert last["entry"] == live["trigger"]
+    assert abs(last["net"] * 100 - strategies.gap_result(live, FEES)) < 1e-9
+    b = strategies.bsjp_trades(engine.prepare({"B": synth.breakout()})["B"], BSJP_CFG, FEES)
+    assert b["net"].notna().all()

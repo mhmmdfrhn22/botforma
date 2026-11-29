@@ -1,11 +1,15 @@
 """Titik masuk utama.
 
+Mode (jam WIB, dijadwalkan di .github/workflows/signals.yml):
+  premarket  08.30          daftar BSJP kemarin yang dijual di pembukaan + status portofolio
+  intraday   09.05–14.05    sinyal Gap Down Rebound (sampai jam 'until') + alert portofolio
+  bsjp       15.40          kandidat BSJP + pengingat jual posisi Gap Down
+  close      16.15          rekap hasil sinyal hari ini
+  scan       manual         cetak semua sinyal ke layar
+
 Contoh:
-  python -m idxbot.run --mode intraday            # dipanggil GitHub Actions tiap 15 menit
-  python -m idxbot.run --mode premarket           # ringkasan 08.30 WIB
-  python -m idxbot.run --mode close               # ringkasan 16.15 WIB
-  python -m idxbot.run --mode scan --tickers BBCA,BMRI,BYAN   # cek manual di laptop
-  python -m idxbot.run --mode intraday --force --dry-run      # uji tanpa kirim Telegram
+  python -m idxbot.run --mode intraday --force --dry-run
+  python -m idxbot.run --mode scan --tickers BUMI,DEWA,ANTM --force
 """
 
 from __future__ import annotations
@@ -14,12 +18,16 @@ import argparse
 import logging
 import sys
 from collections import Counter
+from datetime import datetime
 
-from . import config, data, engine, portfolio, report, session, telegram
+import pandas as pd
+
+from . import config, data, engine, portfolio, report, session, strategies, telegram
 from .config import ROOT
 from .state import State
 
 log = logging.getLogger("idxbot")
+MODES = ["intraday", "premarket", "bsjp", "close", "scan"]
 
 
 def _breadth(prepared, rows, presets) -> dict:
@@ -29,40 +37,59 @@ def _breadth(prepared, rows, presets) -> dict:
     return {"up": up, "down": down, "n": len(prepared), "buys": {p.label: buys.get(p.key, 0) for p in presets}}
 
 
+def _before(now: datetime, hhmm: str) -> bool:
+    h, m = (int(x) for x in str(hhmm).split(":"))
+    return (now.hour, now.minute) <= (h, m)
+
+
+def _bsjp_yesterday_results(prepared, cfg, capital, fees) -> list[dict]:
+    """Sinyal BSJP kemarin (baris -2) dan hasilnya kalau dijual di open hari ini (baris -1)."""
+    out = []
+    for r in strategies.bsjp_signals(prepared, cfg, capital, fees["buy"], i=-2):
+        o = float(prepared[r["ticker"]]["Open"].iloc[-1])
+        res = (o * (1 - fees["sell"]) / (r["price"] * (1 + fees["buy"])) - 1) * 100
+        out.append({**r, "open_next": o, "result": res})
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="IDX Signal Bot")
-    ap.add_argument("--mode", default="intraday", choices=["intraday", "premarket", "close", "scan"])
-    ap.add_argument("--force", action="store_true", help="tetap jalan walau di luar jam bursa")
+    ap.add_argument("--mode", default="intraday", choices=MODES)
+    ap.add_argument("--force", action="store_true", help="tetap jalan walau di luar jam bursa / hari libur")
     ap.add_argument("--dry-run", action="store_true", help="cetak pesan, jangan kirim ke Telegram")
     ap.add_argument("--tickers", help="daftar kode dipisah koma (default: config/tickers.txt)")
-    ap.add_argument("--presets", help="daftar preset dipisah koma (default: settings.presets_enabled)")
+    ap.add_argument("--presets", help="preset skor dipisah koma (default: settings.presets_enabled)")
     ap.add_argument("--top", type=int, help="jumlah kandidat per preset")
     args = ap.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     st = config.settings()
+    strat = config.strategies()
+    gcfg = strat.get("gap_rebound", {}) or {}
+    bcfg = strat.get("bsjp", {}) or {}
     sess_cfg = st.get("session")
     now = session.now_wib()
     today = now.date().isoformat()
+    fees = st.get("fees", {"buy": 0.0015, "sell": 0.0025})
+    capital = float(st.get("capital", 2_500_000))
+    risk = float(st.get("risk_per_trade", 50_000))
 
     if today in {str(h) for h in st.get("holidays", []) or []} and not args.force:
         log.info("Hari libur bursa (%s), tidak ada scan.", today)
         return 0
+    if args.mode == "intraday" and not args.force and not session.is_open(now, sess_cfg):
+        log.info("Di luar jam bursa (%s WIB), tidak ada scan.", now.strftime("%a %H:%M"))
+        return 0
 
-    if args.mode == "intraday" and not args.force:
-        if not session.is_open(now, sess_cfg):
-            log.info("Di luar jam bursa (%s WIB), tidak ada scan.", now.strftime("%a %H:%M"))
-            return 0
-
-    presets = config.presets(args.presets.split(",") if args.presets else st.get("presets_enabled"))
+    enabled = args.presets.split(",") if args.presets else (st.get("presets_enabled") or [])
+    presets = config.presets(enabled) if enabled else []
     tickers = (
         [t.strip().upper() for t in args.tickers.split(",")]
         if args.tickers
         else config.tickers(st.get("data", {}).get("tickers_file"))
     )
     positions = config.portfolio()
-    held = {str(p["ticker"]).upper() for p in positions}
-    universe = sorted(set(tickers) | held)
+    universe = sorted(set(tickers) | {str(p["ticker"]).upper() for p in positions})
 
     dcfg = st.get("data", {})
     raw = data.download(universe, period=dcfg.get("period", "1y"), chunk_size=int(dcfg.get("chunk_size", 150)))
@@ -70,83 +97,118 @@ def main(argv: list[str] | None = None) -> int:
         log.error("Tidak ada data yang berhasil diambil dari Yahoo.")
         return 1
 
-    last_dates = Counter(df.index[-1].date().isoformat() for df in raw.values() if len(df))
-    latest = last_dates.most_common(1)[0][0]
-    live = args.mode == "intraday" and latest == today
-    if args.mode in ("intraday", "close") and latest != today and not args.force:
-        log.info("Belum ada candle hari ini (data terakhir %s). Kemungkinan libur, tidak ada scan.", latest)
+    latest = Counter(df.index[-1].date().isoformat() for df in raw.values() if len(df)).most_common(1)[0][0]
+    has_today = latest == today
+    if args.mode in ("intraday", "bsjp", "close") and not has_today and not args.force:
+        log.info("Belum ada candle hari ini (data terakhir %s). Kemungkinan libur / data belum masuk.", latest)
         return 0
 
-    frac = session.fraction_elapsed(now, sess_cfg) if live else None
-    prepared = engine.prepare(raw, live_fraction=frac)
-    rows = engine.scan(prepared, presets)
+    live = args.mode in ("intraday", "bsjp") and has_today
+    prepared = engine.prepare(raw, live_fraction=session.fraction_elapsed(now, sess_cfg) if live else None)
+    rows = engine.scan(prepared, presets) if presets else []
 
     out_dir = ROOT / "output"
     out_dir.mkdir(exist_ok=True)
-    frame = engine.to_frame(rows)
-    frame.to_csv(out_dir / f"signals_{args.mode}_{now:%Y%m%d_%H%M}.csv", index=False)
+    if rows:
+        engine.to_frame(rows).to_csv(out_dir / f"signals_{args.mode}_{now:%Y%m%d_%H%M}.csv", index=False)
 
     al = st.get("alerts", {})
     margin = float(al.get("min_score_margin", 0))
     top_n = args.top or int(al.get("summary_top", 8))
+    gap_on, bsjp_on = gcfg.get("enabled", True), bcfg.get("enabled", True)
 
     if args.mode == "scan":
-        cols = ["ticker", "preset", "signal", "score", "max_score", "price", "chg_pct", "vol_pace", "rsi", "entry", "sl", "tp1"]
-        view = frame[frame["signal"] == "BUY"].sort_values(["preset", "score"], ascending=[True, False])
-        print(view[cols].groupby("preset").head(top_n).to_string(index=False) if len(view) else "Tidak ada sinyal BUY.")
-        if args.tickers:
-            print("\nDetail saham yang diminta:")
-            print(frame[cols].to_string(index=False))
+        if gap_on:
+            g = strategies.gap_signals(prepared, gcfg, capital, risk, fees["buy"])
+            print(f"\n== {gcfg.get('label', 'Gap Down Rebound')} (berdasarkan bar terakhir) ==")
+            print(pd.DataFrame(g)[["ticker", "prev_close", "open", "gap_pct", "trigger", "sl", "price", "triggered"]].to_string(index=False) if g else "tidak ada")
+        if bsjp_on:
+            b = strategies.bsjp_signals(prepared, bcfg, capital, fees["buy"])
+            print(f"\n== {bcfg.get('label', 'BSJP')} (berdasarkan bar terakhir) ==")
+            print(pd.DataFrame(b)[["ticker", "price", "chg_pct", "high", "avg_val20", "allin"]].to_string(index=False) if b else "tidak ada")
+        if rows:
+            cols = ["ticker", "preset", "signal", "score", "max_score", "price", "chg_pct", "entry", "sl", "tp1"]
+            frame = engine.to_frame(rows)
+            view = frame[frame["signal"] == "BUY"].sort_values(["preset", "score"], ascending=[True, False])
+            print("\n== Preset skor ==")
+            print(view[cols].groupby("preset").head(top_n).to_string(index=False) if len(view) else "Tidak ada sinyal BUY.")
         return 0
 
     state = State(today)
     pos_alerts, pos_status = portfolio.check(positions, prepared)
+    new_pos = [(k, txt) for k, txt in pos_alerts if not state.already("positions", k, now)]
+    for k, _ in new_pos:
+        state.mark("positions", k, now)
+    pos_block = ("<b>━━ Alert Portofolio ━━</b>\n" + "\n".join(t for _, t in new_pos)) if new_pos else ""
 
-    if args.mode == "intraday":
-        realert = int(al.get("realert_after_minutes", 0))
-        sections = []
-        for p in presets:
-            fresh = []
-            for r in engine.top_buys(rows, p.key, n=999, margin=margin, threshold=p.buy):
-                key = f"{p.key}:{r['ticker']}"
-                if not state.already("alerted", key, now, realert):
-                    fresh.append(r)
-            fresh = fresh[: int(al.get("max_per_run", 6))]
-            for r in fresh:
-                state.mark("alerted", f"{p.key}:{r['ticker']}", now)
-            sections.append((p, fresh))
-
-        new_pos = [(k, txt) for k, txt in pos_alerts if not state.already("positions", k, now)]
-        for k, _ in new_pos:
-            state.mark("positions", k, now)
-
-        msgs = []
-        if any(items for _, items in sections):
-            msgs.append(report.intraday_message(now, sections, st))
-        if new_pos:
-            msgs.append("<b>━━ Alert Portofolio ━━</b>\n" + "\n".join(t for _, t in new_pos))
-        if msgs:
-            telegram.send("\n\n".join(msgs), dry_run=args.dry_run)
-        else:
-            log.info("Tidak ada sinyal baru di run ini.")
-    else:
+    def preset_summary(title: str, note: str) -> str:
+        if not presets:
+            return ""
         sections = [(p, engine.top_buys(rows, p.key, top_n, margin, p.buy)) for p in presets]
-        if args.mode == "premarket":
-            title = "🌅 <b>Watchlist hari ini</b>"
-            note = f"Berdasarkan penutupan {latest}. Konfirmasi setelah 09.15, jangan kejar gap up."
-        else:
-            title = "🌇 <b>Ringkasan penutupan</b>"
-            note = "Kandidat untuk besok. Sinyal intraday akan dikirim otomatis saat bursa buka."
-        msg = report.summary_message(
-            title, now, sections, st, breadth=_breadth(prepared, rows, presets), holdings=pos_status, note=note
-        )
-        new_pos = [(k, txt) for k, txt in pos_alerts if not state.already("positions", k, now)]
-        for k, _ in new_pos:
-            state.mark("positions", k, now)
-        if new_pos:
-            msg += "\n\n<b>━━ Alert Portofolio ━━</b>\n" + "\n".join(t for _, t in new_pos)
-        telegram.send(msg, dry_run=args.dry_run)
+        return report.summary_message(title, now, sections, st, breadth=_breadth(prepared, rows, presets), note=note)
 
+    msgs: list[str] = []
+    if args.mode == "intraday":
+        if gap_on and (args.force or _before(now, gcfg.get("until", "10:00"))):
+            fresh = [
+                r
+                for r in strategies.gap_signals(prepared, gcfg, capital, risk, fees["buy"])
+                if not state.already("gap", r["ticker"], now)
+            ][: int(gcfg.get("max_alerts", 6))]
+            for r in fresh:
+                state.mark("gap", r["ticker"], now)
+            if fresh:
+                msgs.append(report.gap_message(now, fresh, gcfg))
+        if presets:
+            realert = int(al.get("realert_after_minutes", 0))
+            sections = []
+            for p in presets:
+                fresh_p = [
+                    r
+                    for r in engine.top_buys(rows, p.key, n=999, margin=margin, threshold=p.buy)
+                    if not state.already("alerted", f"{p.key}:{r['ticker']}", now, realert)
+                ][: int(al.get("max_per_run", 6))]
+                for r in fresh_p:
+                    state.mark("alerted", f"{p.key}:{r['ticker']}", now)
+                sections.append((p, fresh_p))
+            if any(items for _, items in sections):
+                msgs.append(report.intraday_message(now, sections, st))
+        if pos_block:
+            msgs.append(pos_block)
+
+    elif args.mode == "bsjp":
+        items = strategies.bsjp_signals(prepared, bcfg, capital, fees["buy"])[: int(bcfg.get("max_alerts", 8))] if bsjp_on else []
+        gap_open = [r for r in strategies.gap_signals(prepared, gcfg, capital, risk, fees["buy"]) if r["triggered"]] if gap_on else []
+        if bsjp_on or gap_open:
+            msgs.append(report.bsjp_message(now, items, gap_open, bcfg))
+        if pos_block:
+            msgs.append(pos_block)
+
+    elif args.mode == "premarket":
+        idx = -2 if has_today else -1  # pagi hari bar terakhir = kemarin
+        sells = strategies.bsjp_signals(prepared, bcfg, capital, fees["buy"], i=idx) if bsjp_on else []
+        msgs.append(report.morning_message(now, sells, latest, pos_status, gcfg if gap_on else None))
+        extra = preset_summary("📋 <b>Watchlist preset skor</b>", f"Berdasarkan penutupan {latest}.")
+        if extra:
+            msgs.append(extra)
+        if pos_block:
+            msgs.append(pos_block)
+
+    elif args.mode == "close":
+        gap_today = strategies.gap_signals(prepared, gcfg, capital, risk, fees["buy"]) if gap_on else []
+        results = [strategies.gap_result(r, fees) for r in gap_today]
+        bsjp_y = _bsjp_yesterday_results(prepared, bcfg, capital, fees) if bsjp_on else []
+        msgs.append(report.close_message(now, gap_today, results, bsjp_y, pos_status))
+        extra = preset_summary("📋 <b>Preset skor (untuk besok)</b>", "Berdasarkan penutupan hari ini.")
+        if extra:
+            msgs.append(extra)
+        if pos_block:
+            msgs.append(pos_block)
+
+    if msgs:
+        telegram.send("\n\n".join(msgs), dry_run=args.dry_run)
+    else:
+        log.info("Tidak ada sinyal baru di run ini.")
     state.save()
     return 0
 

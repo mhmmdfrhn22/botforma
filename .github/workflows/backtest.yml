@@ -3,19 +3,11 @@ name: Backtest
 on:
   workflow_dispatch:
     inputs:
-      style:
-        description: "daytrade atau swing"
-        type: choice
-        options: [daytrade, swing]
-        default: daytrade
       period:
-        description: "Panjang data (contoh 2y, 3y, 5y)"
-        default: "3y"
-      hold:
-        description: "Maks hari tahan (khusus swing)"
-        default: "5"
+        description: "Panjang data (contoh 3y, 5y)"
+        default: "5y"
       presets:
-        description: "Preset dipisah koma, kosong = semua yang aktif"
+        description: "(opsional) preset skor ikut diuji, contoh momentum5,rebound"
         default: ""
   schedule:
     - cron: "0 3 * * 6"   # Sabtu 10.00 WIB, backtest mingguan otomatis
@@ -38,12 +30,10 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          STYLE: ${{ inputs.style || 'daytrade' }}
-          PERIOD: ${{ inputs.period || '3y' }}
-          HOLD: ${{ inputs.hold || '5' }}
+          PERIOD: ${{ inputs.period || '5y' }}
           PRESETS: ${{ inputs.presets }}
         run: |
-          ARGS="--style $STYLE --period $PERIOD --hold $HOLD --telegram"
+          ARGS="--period $PERIOD --telegram"
           if [ -n "$PRESETS" ]; then ARGS="$ARGS --presets $PRESETS"; fi
           python -m idxbot.backtest $ARGS
           cat output/backtest_*.md >> "$GITHUB_STEP_SUMMARY"
