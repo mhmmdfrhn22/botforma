@@ -175,13 +175,33 @@ def morning_message(
         g = lambda x: f"{x:g}".replace(".", ",")  # noqa: E731
         parts.append(
             f"🔻 <b>Gap Down jam 09.00</b> · buka <b>Top Losers</b> di Stockbit. Saham dari daftar di bawah yang "
-            f"<b>dibuka turun {g(lo)}–{g(hi)}%</b>:\n"
-            f"• pasang beli otomatis di <b>open + {g(tp)}%</b>, jangan beli di atas <b>open + {g(mx)}%</b>\n"
+            f"<b>dibuka di zona sinyal</b> (turun {g(lo)}–{g(hi)}%):\n"
+            f"• beli di <b>open + tick</b> sesuai daftar (≈ +{g(tp)}%), jangan beli di atas batas maks (≈ +{g(mx)}%)\n"
             f"• SL {g(sl)}% di bawah harga beli, jual sebelum 15.50\n"
-            f"Notif bot ±09.20 sebagai cadangan (datanya telat)."
+            f"• lebih dari satu yang jadi sinyal? Utamakan yang dibuka turun paling dalam\n"
+            f"Notif bot ±09.20 kasih angka pastinya (cadangan, datanya telat)."
         )
         if watch:
-            parts.append(f"<b>Daftar pantau ({len(watch)} saham, likuid & kemarin merah):</b>\n" + " · ".join(watch))
+            prio = float(gap_cfg.get("watch_priority_pct", -5))
+            n_detail = int(gap_cfg.get("watch_detail", 15))
+            lines = []
+            for i, r in enumerate(watch[:n_detail], 1):
+                star = "⭐ " if r["chg_pct"] <= prio else ""
+                lines.append(
+                    f"{i}. {star}<b>{r['ticker']}</b> {rp(r['close'])} ({pct(r['chg_pct'])})\n"
+                    f"    Sinyal kalau buka {rp(r['zone_lo'])}–{rp(r['zone_hi'])} → beli open +{r['ticks_trigger']} tick "
+                    f"(maks +{r['ticks_max']} tick)"
+                )
+            rest = watch[n_detail:]
+            if rest:
+                lines.append("Lainnya (peluang kecil): " + " · ".join(r["ticker"] for r in rest))
+            parts.append(
+                f"<b>Daftar pantau, urut peluang tertinggi</b> ({len(watch)} saham)\n"
+                f"<i>⭐ = kemarin turun ≥{g(abs(prio))}%: dari data 2022–2026 sekitar 1 dari 9 jadi sinyal besoknya. "
+                f"Tanpa ⭐ sekitar 1 dari 50.</i>\n" + "\n".join(lines)
+            )
+        else:
+            parts.append("Daftar pantau kosong: kemarin tidak ada saham likuid yang turun cukup dalam.")
     if extra:
         parts.append(extra)
     if holdings:

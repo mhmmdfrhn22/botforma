@@ -40,7 +40,7 @@ def universe(end=None) -> dict[str, pd.DataFrame]:
     return out
 
 
-def gap_down(n=300, seed=7, end=None, gap=-0.06, prev_chg=-0.02):
+def gap_down(n=300, seed=7, end=None, gap=-0.06, prev_chg=-0.05):
     """Kemarin merah, hari ini dibuka turun `gap` lalu memantul ke atas trigger."""
     df = random_walk(n, start=500, vol=0.02, seed=seed, end=end, base_volume=40_000_000)
     i1, i0 = df.index[-1], df.index[-2]

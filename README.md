@@ -7,12 +7,13 @@ Strateginya **bukan tebakan**: dipilih dari uji data asli 5 tahun (Nov 2021 – 
 ## Dua strategi
 
 ### 🔻 Gap Down Rebound (daytrade)
-Saham likuid yang **kemarin merah** lalu pagi ini **dibuka turun 4–14%**. Pembukaan BEI sering "kebanting" oleh order panik di pre-opening, lalu memantul di sesi reguler.
+Saham likuid yang **kemarin turun minimal 3%** lalu pagi ini **dibuka turun 4–14%**. Pembukaan BEI sering "kebanting" oleh order panik di pre-opening, lalu memantul di sesi reguler.
 
 - **Beli:** pasang beli otomatis di **trigger = harga open + 1%**, maksimal open + 2%. Tidak kena trigger = tidak beli.
 - **Jual:** sebelum penutupan hari itu (15.45–15.50). **SL 8%** di bawah harga beli.
-- **Backtest:** 3.086 transaksi, menang 57%, rata-rata **+2,1% per transaksi** setelah fee (median +1,2%). Positif tiap tahun: 2022 +2,3% · 2023 +3,0% · 2024 +3,6% · 2025 +1,6% · 2026 +1,3%.
-- 10% transaksi terburuk rugi ≥6%, 10% terbaik untung ≥10,5%.
+- **Backtest (beli di open + 1%):** 2.304 transaksi, menang 54%, rata-rata **+2,3% per transaksi** setelah fee (median +0,8%). Tiap tahun di atas +2%: 2022 +2,1% · 2023 +2,9% · 2024 +3,5% · 2025 +2,1% · 2026 +2,0%.
+- Harga beli menentukan: beli di open + 2% tinggal +1,4%, open + 3% tinggal +0,6%.
+- Kalau ada beberapa sinyal sekaligus, yang dibuka turun paling dalam hasilnya paling bagus (top-1 per hari: +3,4% di 2022–2024, +1,5% di 2025–2026).
 
 ### 🌙 BSJP (beli sore jual pagi)
 Saham likuid yang hari ini **naik 7–30% tapi tidak tutup di harga tertinggi** (bukan ARA terkunci, jadi masih bisa dibeli).
@@ -40,9 +41,9 @@ Satu saham hanya dikirim sekali per hari, jadi tidak spam.
 ## Cara eksekusi di Stockbit
 
 **Gap Down Rebound.** Data bot telat ±15–30 menit, dan backtest menunjukkan harga beli sangat menentukan (beli di open+1%: +2,6%/trade · open+2%: +1,8% · open+3%: +1,1% · open+5%: −0,4%). Jadi jangan menunggu notif bot:
-1. Jam 08.30 bot kirim **daftar pantau**: saham likuid yang kemarin merah.
-2. Jam 09.00 buka **Top Losers** di Stockbit (real-time). Saham dari daftar pantau yang dibuka turun 4–14% = sinyal.
-3. Pasang **Auto Order → Price Trigger** beli di **open + 1%**. Jangan beli di atas **open + 2%**.
+1. Jam 08.30 bot kirim **daftar pantau, urut peluang tertinggi**: saham likuid yang kemarin turun ≥3%, yang turun paling dalam di atas. ⭐ = turun ≥5% (sekitar 1 dari 9 jadi sinyal besoknya; tanpa ⭐ sekitar 1 dari 50). Tiap saham ditulis zona open-nya dan cara beli dalam tick, misalnya "Sinyal kalau buka 4.970–5.525 → beli open +3 tick (maks +4 tick)".
+2. Jam 09.00 buka **Top Losers** di Stockbit (real-time). Saham dari daftar yang dibuka di zona = sinyal.
+3. Pasang **Auto Order → Price Trigger** beli di **open + tick** sesuai daftar (≈ +1%). Jangan beli di atas batas maks (≈ +2%).
 4. Setelah beli, pasang **Stop Loss** 8% di bawah harga beli. Jual sebelum 15.50, jangan dibawa menginap (bot mengingatkan jam 15.40).
 5. Notif bot (±09.20) jadi cadangan: isinya zona beli, SL, lot, dan tanda ❌ kalau harga di data bot sudah lewat batas.
 

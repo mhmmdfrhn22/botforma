@@ -15,10 +15,12 @@ Semua angka hasil backtest ada di README dan di laporan backtest mingguan.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pandas as pd
 
-from .ticks import round_down, round_up
+from .ticks import round_down, round_up, tick_size
 
 
 def _lots(entry: float, sl: float | None, capital: float, risk: float, buy_fee: float) -> dict:
@@ -81,10 +83,18 @@ def gap_signals(prepared: dict[str, pd.DataFrame], cfg: dict, capital: float, ri
     return out
 
 
-def gap_watchlist(prepared: dict[str, pd.DataFrame], cfg: dict, i: int = -1) -> list[str]:
-    """Saham yang besok bisa jadi sinyal Gap Down: likuid dan hari ini (baris i) merah/flat."""
+def gap_watchlist(prepared: dict[str, pd.DataFrame], cfg: dict, i: int = -1) -> list[dict]:
+    """Saham yang besok bisa jadi sinyal Gap Down: likuid dan hari ini (baris i) turun cukup dalam.
+
+    Diurutkan dari penurunan terdalam: di data 2022–2026 itu prediktor paling konsisten
+    untuk peluang gap down besok (turun >=5%: ±1 dari 9 jadi sinyal; turun 3–5%: ±1 dari 50).
+    """
     out = []
-    prev_max = float(cfg.get("prev_change_max_pct", 0))
+    prev_max = float(cfg.get("prev_change_max_pct", -3))
+    gmax = float(cfg.get("gap_max_pct", -4)) / 100
+    gmin = float(cfg.get("gap_min_pct", -14)) / 100
+    tp = float(cfg.get("trigger_pct", 1)) / 100
+    mx = float(cfg.get("max_entry_pct", 2)) / 100
     for t, df in prepared.items():
         if len(df) < abs(i) + 1:
             continue
@@ -92,9 +102,27 @@ def gap_watchlist(prepared: dict[str, pd.DataFrame], cfg: dict, i: int = -1) -> 
         val = df["value"].iloc[: len(df) + i + 1].tail(20)
         if len(val) < 10 or val.mean() < float(cfg.get("min_avg_value", 5e9)):
             continue
-        if float(row["Close"]) >= float(cfg.get("min_price", 50)) and row["chg_pct"] <= prev_max:
-            out.append(t)
-    return sorted(out)
+        c = float(row["Close"])
+        if c < float(cfg.get("min_price", 50)) or not (row["chg_pct"] <= prev_max):
+            continue
+        typical_open = c * (1 + (gmax + gmin) / 4)  # sekitar -4,5%: titik tengah bawah zona, dipakai hitung tick
+        tk = float(tick_size(typical_open))
+        out.append(
+            {
+                "ticker": t,
+                "close": c,
+                "chg_pct": float(row["chg_pct"]),
+                "zone_hi": float(round_down(c * (1 + gmax))),
+                "zone_lo": float(round_up(c * (1 + gmin) * 1.0001)),
+                "ticks_trigger": max(1, math.ceil(typical_open * tp / tk - 1e-9)),
+                "ticks_max": max(1, math.floor(typical_open * mx / tk + 1e-9)),
+                "avg_val20": float(val.mean()),
+            }
+        )
+    for r in out:
+        r["ticks_max"] = max(r["ticks_max"], r["ticks_trigger"])
+    out.sort(key=lambda r: r["chg_pct"])
+    return out
 
 
 def bsjp_signals(prepared: dict[str, pd.DataFrame], cfg: dict, capital: float, buy_fee: float, i: int = -1) -> list[dict]:

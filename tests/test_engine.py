@@ -154,6 +154,11 @@ def test_gap_max_entry_guard_and_watchlist():
     assert r["trigger"] <= r["max_entry"] < r["open"] * 1.03
     assert r["too_late"]  # synth close = open +4%, di atas batas open +2%
     # daftar pantau pagi: dihitung dari baris kemarin (yang merah)
-    assert strategies.gap_watchlist(prep, GAP_CFG, i=-2) == ["GAPX"]
-    green = engine.prepare({"G": synth.gap_down(prev_chg=0.03)})
-    assert strategies.gap_watchlist(green, GAP_CFG, i=-2) == []
+    w = strategies.gap_watchlist(prep, GAP_CFG, i=-2)
+    assert [x["ticker"] for x in w] == ["GAPX"]
+    x = w[0]
+    assert x["zone_lo"] < x["zone_hi"] < x["close"]
+    assert x["zone_hi"] <= x["close"] * 0.96 and x["zone_lo"] > x["close"] * 0.86
+    assert 1 <= x["ticks_trigger"] <= x["ticks_max"]
+    mild = engine.prepare({"M": synth.gap_down(prev_chg=-0.01)})
+    assert strategies.gap_watchlist(mild, GAP_CFG, i=-2) == []
