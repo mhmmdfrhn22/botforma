@@ -1,0 +1,16 @@
+# Saham yang sedang kamu pegang.
+# Bot kirim alert kalau: kena SL, kena TP, tren patah (tembus EMA20 + MACD negatif),
+# atau harga balik ke harga rata-rata (balik modal).
+#
+# Repo publik? Jangan isi di sini. Isi di GitHub Secret PORTFOLIO_YAML (format sama),
+# secret itu otomatis dipakai dan tidak terlihat orang lain.
+#
+# Contoh:
+# positions:
+#   - ticker: BUMI
+#     avg_price: 120     # harga rata-rata
+#     lots: 10
+#     sl: 110            # opsional, alert cut loss
+#     tp: 140            # opsional, alert ambil untung
+
+positions: []

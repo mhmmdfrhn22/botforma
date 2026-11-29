@@ -1,0 +1,76 @@
+name: IDX Signals
+
+on:
+  schedule:
+    # Semua jam di bawah dalam UTC. WIB = UTC+7.
+    - cron: "30 1 * * 1-5"              # 08.30 WIB  -> watchlist pagi
+    - cron: "5,20,35,50 2-8 * * 1-5"    # 09.05-15.50 WIB tiap 15 menit -> sinyal intraday
+    - cron: "15 9 * * 1-5"              # 16.15 WIB  -> ringkasan penutupan
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "intraday / premarket / close"
+        default: "intraday"
+        type: choice
+        options: [intraday, premarket, close]
+      force:
+        description: "Jalan walau di luar jam bursa (untuk uji)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: idx-signals
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Ambil state (anti-spam alert)
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: state-${{ github.run_id }}
+          restore-keys: state-
+
+      - name: Jalankan scan
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PORTFOLIO_YAML: ${{ secrets.PORTFOLIO_YAML }}
+          MODE: >-
+            ${{ github.event_name == 'workflow_dispatch' && inputs.mode
+            || (github.event.schedule == '30 1 * * 1-5' && 'premarket')
+            || (github.event.schedule == '15 9 * * 1-5' && 'close')
+            || 'intraday' }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force && '--force' || '' }}
+        run: python -m idxbot.run --mode "$MODE" $FORCE
+
+      - name: Simpan state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: state-${{ github.run_id }}
+
+      - name: Simpan hasil scan (CSV)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: signals-${{ github.run_id }}
+          path: output/
+          retention-days: 7
+          if-no-files-found: ignore

@@ -1,0 +1,35 @@
+# Modal & risiko -> dipakai untuk hitung jumlah lot di setiap sinyal
+capital: 2500000          # modal trading (Rp)
+risk_per_trade: 50000     # rugi maksimal per transaksi kalau kena SL (Rp)
+
+# Fee Stockbit (sudah termasuk levy, PPN, PPh jual). Dipakai di backtest.
+fees:
+  buy: 0.0015
+  sell: 0.0025
+
+# Preset yang aktif (lihat config/presets.yaml)
+presets_enabled: [momentum5, swing_trend, rebound]
+
+alerts:
+  max_per_run: 6            # maksimal sinyal BUY baru per kiriman intraday, per preset
+  summary_top: 8            # jumlah kandidat di ringkasan pagi & sore, per preset
+  min_score_margin: 0       # sinyal BUY harus >= threshold + margin (naikkan kalau terlalu banyak)
+  realert_after_minutes: 0  # 0 = tiap saham hanya di-alert sekali per hari per preset
+
+# Jam perdagangan BEI (WIB). Ubah kalau BEI ganti jadwal.
+session:
+  mon_thu: [["09:00", "12:00"], ["13:30", "15:50"]]
+  fri: [["09:00", "11:30"], ["14:00", "15:50"]]
+
+# Tanggal libur bursa (YYYY-MM-DD). Bot tidak kirim apa-apa di tanggal ini.
+# Sisa 2026 sudah diisi dari kalender resmi BEI. Tambahkan libur 2027 dari pengumuman BEI.
+holidays:
+  - 2026-12-24   # cuti bersama Natal
+  - 2026-12-25   # Natal
+  - 2026-12-31   # libur akhir tahun bursa
+  - 2027-01-01   # Tahun Baru
+
+data:
+  period: 1y                # histori untuk indikator (SMA200 butuh ~10 bulan)
+  chunk_size: 150           # jumlah saham per request ke Yahoo
+  tickers_file: config/tickers.txt

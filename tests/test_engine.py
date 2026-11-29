@@ -1,0 +1,99 @@
+"""Tes tanpa internet: indikator, skor, level, sesi, dan alur run (dry run)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+import numpy as np
+import pytest
+
+from idxbot import backtest, config, engine, indicators, run, session, ticks
+from idxbot.scoring import compute_levels, evaluate, position_size
+from tests import synth
+
+
+def test_tick_rounding():
+    assert ticks.tick_size(150) == 1
+    assert ticks.tick_size(250) == 2
+    assert ticks.tick_size(1500) == 5
+    assert ticks.tick_size(3000) == 10
+    assert ticks.tick_size(9950) == 25
+    assert ticks.round_down(1503) == 1500
+    assert ticks.round_up(1501) == 1505
+    assert ticks.round_down(9960) == 9950
+
+
+def test_indicators_ranges():
+    df = indicators.compute(synth.random_walk(seed=3))
+    r = df["rsi"].dropna()
+    assert ((r >= 0) & (r <= 100)).all()
+    k = df["stoch_k"].dropna()
+    assert ((k >= 0) & (k <= 100)).all()
+    assert (df["atr"].dropna() > 0).all()
+
+
+@pytest.mark.parametrize("price", [87, 129, 356, 1510, 3990, 9950])
+def test_levels_on_tick_grid(price):
+    atr = price * 0.05
+    for p in config.presets():
+        lv = compute_levels(price, atr, p.exits)
+        assert lv.sl < lv.entry < lv.tp1 <= lv.tp2
+        assert lv.sl % ticks.tick_size(lv.sl) == 0
+        assert lv.tp1 % ticks.tick_size(lv.tp1) == 0
+        sl_pct = -lv.sl_pct
+        assert p.exits.get("sl_min_pct", 0) - 1 <= sl_pct <= p.exits.get("sl_max_pct", 99) + 1
+
+
+def test_position_size_respects_risk_and_capital():
+    lv = compute_levels(9950, 9950 * 0.05, {"sl_atr": 0.5, "sl_min_pct": 2, "sl_max_pct": 4, "tp_r": [2, 3]})
+    ps = position_size(lv, 2_500_000, 50_000)
+    assert ps["risk"] <= 50_000
+    assert ps["cost"] <= 2_500_000
+
+
+def test_breakout_gets_buy_signal():
+    df = indicators.compute(synth.breakout())
+    p = config.presets(["momentum5"])[0]
+    ev = evaluate(df, p)
+    assert ev["signal"].iloc[-1] == "BUY"
+    assert ev["breakout_20d"].iloc[-1] > 0
+
+
+def test_session_fraction():
+    mon_0900 = datetime(2026, 11, 30, 9, 0, tzinfo=session.WIB)
+    mon_1200 = datetime(2026, 11, 30, 12, 45, tzinfo=session.WIB)
+    sun = datetime(2026, 11, 29, 10, 0, tzinfo=session.WIB)
+    assert session.is_open(datetime(2026, 11, 30, 10, 0, tzinfo=session.WIB))
+    assert not session.is_open(mon_1200)  # istirahat siang
+    assert not session.is_open(sun)
+    assert session.fraction_elapsed(mon_0900) == 0
+    assert 0.5 < session.fraction_elapsed(mon_1200) < 0.6
+
+
+def test_run_dry_end_to_end(monkeypatch, capsys):
+    u = synth.universe()
+    monkeypatch.setattr("idxbot.data.download", lambda tickers, **kw: {t: u[t] for t in tickers if t in u})
+    monkeypatch.setattr("idxbot.config.tickers", lambda path=None: list(u))
+    monkeypatch.setattr("idxbot.config.portfolio", lambda: [{"ticker": "TPIA", "avg_price": 1950, "lots": 23}])
+    monkeypatch.setattr("idxbot.state.STATE_FILE", __import__("pathlib").Path("/tmp/idxbot_test_state.json"))
+    assert run.main(["--mode", "premarket", "--force", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "Watchlist hari ini" in out
+    assert "BOOM" in out
+    assert "TPIA" in out
+
+
+def test_backtest_finds_no_edge_on_random_data():
+    """Di data acak, skor tidak boleh terlihat 'ajaib'. Kalau iya, backtest-nya bocor."""
+    u = {f"S{i}": synth.random_walk(n=500, seed=i, vol=0.03, base_volume=30_000_000) for i in range(30)}
+    prep = engine.prepare(u)
+    p = config.presets(["momentum5"])[0]
+    fees = {"buy": 0.0015, "sell": 0.0025}
+    allt = []
+    for t, df in prep.items():
+        ev = evaluate(df, p)
+        tr = backtest.simulate(df, ev["pass"], p.exits, "daytrade", 1, fees)
+        if not tr.empty:
+            allt.append(tr["net"].to_numpy())
+    net = np.concatenate(allt)
+    assert net.mean() < 0.002

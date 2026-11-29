@@ -1,0 +1,93 @@
+# =============================================================================
+# PRESET KOMBINASI TEKNIKAL
+# -----------------------------------------------------------------------------
+# Tiap aturan memberi poin -1..+1, dikali 'weight', lalu dijumlah jadi skor.
+#   skor >= thresholds.buy  (dan lolos filter)  -> BUY
+#   skor <= thresholds.sell                      -> SELL
+#   selain itu                                   -> WAIT AND SEE
+#
+# Aturan yang tersedia:
+#   breakout_20d      close tembus high 20 hari sebelumnya            (+1)
+#   volume_pace       laju volume vs rata-rata 20 hari                  (+1 / +0,5 / -0,5)
+#   trend_ema         close > EMA20 > EMA50                             (+1 / -1)
+#   above_sma200      close di atas SMA200                              (+1)
+#   stack_ma          close > EMA20 > EMA50 > SMA200                    (+1 / -1)
+#   rsi_zone          RSI di zona sehat (low..high), jenuh di atas 'overbought' (+1 / -1)
+#   macd_rising       histogram MACD positif & naik                     (+1 / -1)
+#   adx_trend         ADX kuat & +DI > -DI                              (+1 / -1)
+#   close_near_high   close di atas 'pct' dari range hari ini          (+1 / -0,5)
+#   stoch_overbought  Stochastic %K di atas 'level' (hanya penalti)     (-1)
+#   stoch_cross_up    %K memotong %D ke atas dari area oversold         (+1)
+#   rsi_rebound       RSI pulih dari bawah 'level'                      (+1)
+#   close_above_ema5  close di atas EMA5                                (+1 / -0,5)
+#   bullish_candle    candle hijau, tutup dekat high                    (+1 / -0,5)
+#   pullback_ema20    tren naik, sempat menyentuh EMA20 lalu memantul   (+1)
+#
+# Filter:
+#   min_avg_value     rata-rata nilai transaksi 20 hari (Rp) minimal
+#   min_price / max_price
+#   min_atr_pct       volatilitas harian minimal (ATR % harga) -> saringan "bisa gerak 5%"
+#   max_change_today  jangan kejar saham yang sudah naik lebih dari X% hari ini
+#   require_sma200    wajib punya data 200 hari
+#
+# Exits (dipakai untuk hitung SL/TP otomatis):
+#   sl_atr            jarak SL = sl_atr x ATR, dibatasi sl_min_pct..sl_max_pct
+#   tp_r              target dalam kelipatan risiko (R). [2, 3] = TP1 2R, TP2 3R
+#
+# Setelah backtest, ubah bobot/threshold di sini. Tidak perlu sentuh kode.
+# =============================================================================
+
+momentum5:
+  label: "Momentum 5%"
+  description: "Breakout + volume meledak + volatilitas tinggi. Untuk daytrade target ±5%."
+  filters:
+    min_avg_value: 5000000000   # Rp5 miliar/hari
+    min_price: 50
+    min_atr_pct: 3.5
+    max_change_today: 18
+  rules:
+    - {name: breakout_20d, weight: 2}
+    - {name: volume_pace, weight: 2, params: {strong: 2.0, ok: 1.5, weak: 0.7}}
+    - {name: trend_ema, weight: 1}
+    - {name: above_sma200, weight: 1}
+    - {name: rsi_zone, weight: 1, params: {low: 55, high: 78, overbought: 85}}
+    - {name: macd_rising, weight: 1}
+    - {name: adx_trend, weight: 1, params: {min_adx: 20}}
+    - {name: close_near_high, weight: 1, params: {pct: 0.7}}
+    - {name: stoch_overbought, weight: 1, params: {level: 95}}
+  thresholds: {buy: 7, sell: -2}
+  exits: {sl_atr: 0.5, sl_min_pct: 2.0, sl_max_pct: 4.0, tp_r: [2.0, 3.0]}
+
+swing_trend:
+  label: "Swing Tren"
+  description: "Saham yang MA-nya tersusun naik, beli saat pantul dari EMA20. Tahan 2-10 hari."
+  filters:
+    min_avg_value: 5000000000
+    min_price: 100
+    require_sma200: true
+  rules:
+    - {name: stack_ma, weight: 3}
+    - {name: pullback_ema20, weight: 2, params: {lookback: 3, tol: 0.015}}
+    - {name: rsi_zone, weight: 1, params: {low: 45, high: 65, overbought: 78}}
+    - {name: macd_rising, weight: 1}
+    - {name: volume_pace, weight: 1, params: {strong: 1.5, ok: 1.1, weak: 0.6}}
+    - {name: bullish_candle, weight: 1, params: {min_pos: 0.6}}
+    - {name: stoch_overbought, weight: 1, params: {level: 92}}
+  thresholds: {buy: 6, sell: -2}
+  exits: {sl_atr: 1.2, sl_min_pct: 2.5, sl_max_pct: 7.0, tp_r: [1.5, 3.0]}
+
+rebound:
+  label: "Rebound"
+  description: "Saham oversold yang mulai berbalik: RSI pulih + Stochastic cross up + volume."
+  filters:
+    min_avg_value: 3000000000
+    min_price: 50
+  rules:
+    - {name: rsi_rebound, weight: 2, params: {level: 30, lookback: 4}}
+    - {name: stoch_cross_up, weight: 2, params: {oversold: 25}}
+    - {name: close_above_ema5, weight: 1}
+    - {name: bullish_candle, weight: 1, params: {min_pos: 0.6}}
+    - {name: volume_pace, weight: 1, params: {strong: 1.8, ok: 1.2, weak: 0.5}}
+    - {name: above_sma200, weight: 1}
+  thresholds: {buy: 5, sell: -1}
+  exits: {sl_atr: 0.8, sl_min_pct: 2.0, sl_max_pct: 5.0, tp_r: [1.5, 2.5]}

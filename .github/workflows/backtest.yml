@@ -1,0 +1,54 @@
+name: Backtest
+
+on:
+  workflow_dispatch:
+    inputs:
+      style:
+        description: "daytrade atau swing"
+        type: choice
+        options: [daytrade, swing]
+        default: daytrade
+      period:
+        description: "Panjang data (contoh 2y, 3y, 5y)"
+        default: "3y"
+      hold:
+        description: "Maks hari tahan (khusus swing)"
+        default: "5"
+      presets:
+        description: "Preset dipisah koma, kosong = semua yang aktif"
+        default: ""
+  schedule:
+    - cron: "0 3 * * 6"   # Sabtu 10.00 WIB, backtest mingguan otomatis
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Jalankan backtest
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          STYLE: ${{ inputs.style || 'daytrade' }}
+          PERIOD: ${{ inputs.period || '3y' }}
+          HOLD: ${{ inputs.hold || '5' }}
+          PRESETS: ${{ inputs.presets }}
+        run: |
+          ARGS="--style $STYLE --period $PERIOD --hold $HOLD --telegram"
+          if [ -n "$PRESETS" ]; then ARGS="$ARGS --presets $PRESETS"; fi
+          python -m idxbot.backtest $ARGS
+          cat output/backtest_*.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backtest-${{ github.run_id }}
+          path: output/
+          retention-days: 30
