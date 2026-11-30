@@ -125,6 +125,14 @@ def gap_message(now: datetime, items: list[dict], cfg: dict) -> str:
     return "\n\n".join(parts)
 
 
+def gap_none_message(now: datetime, cfg: dict) -> str:
+    return (
+        f"🔻 <b>{escape(cfg.get('label', 'Gap Down Rebound'))}</b> · {now:%H:%M} WIB\n"
+        "Data pembukaan hari ini sudah masuk: <b>tidak ada sinyal</b> (tidak ada saham dari daftar pantau "
+        "yang dibuka di zona). Hari ini WAIT AND SEE, jangan beli di luar sistem."
+    )
+
+
 def bsjp_message(now: datetime, items: list[dict], gap_open: list[dict], cfg: dict) -> str:
     parts = [f"🌙 <b>{escape(cfg.get('label', 'BSJP'))}</b> · {now:%H:%M} WIB"]
     if gap_open:

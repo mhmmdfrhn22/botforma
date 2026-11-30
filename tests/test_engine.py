@@ -184,3 +184,20 @@ def test_stale_messages_skipped_and_sent_once(monkeypatch, capsys, tmp_path):
     assert run.main(["--mode", "bsjp"]) == 0
     assert run.main(["--mode", "bsjp"]) == 0
     assert len(sent) == 1 and "BSJP" in sent[0]
+
+
+def test_intraday_sends_no_signal_notice_once(monkeypatch, tmp_path):
+    u = {"FLAT": synth.random_walk(seed=11, base_volume=40_000_000)}
+    monkeypatch.setattr("idxbot.data.download", lambda tickers, **kw: {t: u[t] for t in tickers if t in u})
+    monkeypatch.setattr("idxbot.config.tickers", lambda path=None: list(u))
+    monkeypatch.setattr("idxbot.config.portfolio", lambda: [])
+    monkeypatch.setattr("idxbot.state.STATE_FILE", tmp_path / "state.json")
+    sent = []
+    monkeypatch.setattr("idxbot.telegram.send", lambda text, dry_run=False: sent.append(text))
+    last = u["FLAT"].index[-1]
+    t = datetime(last.year, last.month, last.day, 9, 25, tzinfo=session.WIB)
+    monkeypatch.setattr("idxbot.session.now_wib", lambda: t)
+    monkeypatch.setattr("idxbot.session.is_open", lambda now, cfg=None: True)
+    assert run.main(["--mode", "intraday"]) == 0
+    assert run.main(["--mode", "intraday"]) == 0
+    assert len(sent) == 1 and "tidak ada sinyal" in sent[0]

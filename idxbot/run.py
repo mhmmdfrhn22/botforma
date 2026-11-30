@@ -167,15 +167,16 @@ def main(argv: list[str] | None = None) -> int:
     msgs: list[str] = []
     if args.mode == "intraday":
         if gap_on and (args.force or _before(now, gcfg.get("until", "10:00"))):
-            fresh = [
-                r
-                for r in strategies.gap_signals(prepared, gcfg, capital, risk, fees["buy"])
-                if not state.already("gap", r["ticker"], now)
-            ][: int(gcfg.get("max_alerts", 6))]
+            all_gap = strategies.gap_signals(prepared, gcfg, capital, risk, fees["buy"])
+            fresh = [r for r in all_gap if not state.already("gap", r["ticker"], now)][: int(gcfg.get("max_alerts", 6))]
             for r in fresh:
                 state.mark("gap", r["ticker"], now)
             if fresh:
                 msgs.append(report.gap_message(now, fresh, gcfg))
+            elif not all_gap and has_today and not state.already("sent", "gap_none", now):
+                # harga open sudah pasti, jadi kalau kosong sekarang, hari ini memang tidak ada sinyal
+                msgs.append(report.gap_none_message(now, gcfg))
+                state.mark("sent", "gap_none", now)
         if presets:
             realert = int(al.get("realert_after_minutes", 0))
             sections = []
