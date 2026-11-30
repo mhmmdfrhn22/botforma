@@ -42,6 +42,12 @@ def _before(now: datetime, hhmm: str) -> bool:
     return (now.hour, now.minute) <= (h, m)
 
 
+def _minus_one(hhmm: str) -> str:
+    h, m = (int(x) for x in str(hhmm).split(":"))
+    t = h * 60 + m - 1
+    return f"{t // 60:02d}:{t % 60:02d}"
+
+
 def _bsjp_yesterday_results(prepared, cfg, capital, fees) -> list[dict]:
     """Sinyal BSJP kemarin (baris -2) dan hasilnya kalau dijual di open hari ini (baris -1)."""
     out = []
@@ -79,6 +85,17 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.mode == "intraday" and not args.force and not session.is_open(now, sess_cfg):
         log.info("Di luar jam bursa (%s WIB), tidak ada scan.", now.strftime("%a %H:%M"))
+        return 0
+    # Jadwal GitHub bisa telat berjam-jam. Pesan yang terikat jam tidak dikirim kalau sudah basi.
+    win = (st.get("windows") or {}).get(args.mode)
+    if win and not args.force:
+        lo, hi = win
+        if not (_before(now, hi) and not _before(now, _minus_one(lo))):
+            log.info("Mode %s hanya dikirim %s–%s WIB (sekarang %s), dilewati.", args.mode, lo, hi, now.strftime("%H:%M"))
+            return 0
+    once_a_day = args.mode in ("premarket", "bsjp", "close")
+    if once_a_day and not args.force and not args.dry_run and State(today).already("sent", args.mode, now):
+        log.info("Pesan %s hari ini sudah terkirim, dilewati.", args.mode)
         return 0
 
     enabled = args.presets.split(",") if args.presets else (st.get("presets_enabled") or [])
@@ -208,6 +225,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if msgs:
         telegram.send("\n\n".join(msgs), dry_run=args.dry_run)
+        if once_a_day:
+            state.mark("sent", args.mode, now)
     else:
         log.info("Tidak ada sinyal baru di run ini.")
     state.save()

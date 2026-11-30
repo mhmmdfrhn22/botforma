@@ -162,3 +162,25 @@ def test_gap_max_entry_guard_and_watchlist():
     assert 1 <= x["ticks_trigger"] <= x["ticks_max"]
     mild = engine.prepare({"M": synth.gap_down(prev_chg=-0.01)})
     assert strategies.gap_watchlist(mild, GAP_CFG, i=-2) == []
+
+
+def test_stale_messages_skipped_and_sent_once(monkeypatch, capsys, tmp_path):
+    u = synth.universe()
+    monkeypatch.setattr("idxbot.data.download", lambda tickers, **kw: {t: u[t] for t in tickers if t in u})
+    monkeypatch.setattr("idxbot.config.tickers", lambda path=None: list(u))
+    monkeypatch.setattr("idxbot.config.portfolio", lambda: [])
+    monkeypatch.setattr("idxbot.state.STATE_FILE", tmp_path / "state.json")
+    sent = []
+    monkeypatch.setattr("idxbot.telegram.send", lambda text, dry_run=False: sent.append(text))
+    last = u["BOOM"].index[-1]
+    # BSJP yang baru jalan jam 21.00 (jadwal GitHub telat) tidak boleh terkirim
+    late = datetime(last.year, last.month, last.day, 21, 0, tzinfo=session.WIB)
+    monkeypatch.setattr("idxbot.session.now_wib", lambda: late)
+    assert run.main(["--mode", "bsjp"]) == 0
+    assert sent == []
+    # di jendela waktunya terkirim, tapi hanya sekali walau dipicu dua kali
+    ok = datetime(last.year, last.month, last.day, 15, 30, tzinfo=session.WIB)
+    monkeypatch.setattr("idxbot.session.now_wib", lambda: ok)
+    assert run.main(["--mode", "bsjp"]) == 0
+    assert run.main(["--mode", "bsjp"]) == 0
+    assert len(sent) == 1 and "BSJP" in sent[0]

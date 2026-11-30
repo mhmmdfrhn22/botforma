@@ -29,10 +29,10 @@ Preset skor teknikal (breakout + volume + EMA + RSI + MACD, beli besok pagi) **r
 
 | Jam WIB | Isi |
 |---|---|
-| 08.30 | **Pagi**: BSJP kemarin yang dijual di pembukaan, **daftar pantau Gap Down**, status portofolio |
+| 08.20 | **Pagi**: BSJP kemarin yang dijual di pembukaan, **daftar pantau Gap Down**, status portofolio |
 | 09.05 – 09.50, tiap 15 menit | Notif cadangan Gap Down Rebound (zona beli, SL, lot) |
 | 10.05 – 14.05, tiap jam | Alert portofolio (kena SL/TP, tren patah, balik modal) |
-| 15.40 | **Kandidat BSJP** + pengingat jual posisi Gap Down |
+| 15.25 | **Kandidat BSJP** + pengingat jual posisi Gap Down |
 | 16.15 | **Rekap**: hasil tiap sinyal hari ini kalau diikuti (sudah termasuk fee) |
 | Sabtu 10.00 | Backtest mingguan ke Telegram |
 
@@ -83,10 +83,43 @@ GitHub Actions gratis **tanpa batas** untuk repo publik, dan **2.000 menit/bulan
 - **Publik (paling aman soal kuota):** token tetap aman di Secrets. Taruh portofolio di secret `PORTFOLIO_YAML` dan kosongkan `config/portfolio.yaml` (`positions: []`). Catatan: GitHub mematikan jadwal otomatis kalau repo publik tidak ada aktivitas 60 hari; cukup commit kecil atau klik "Enable" lagi.
 - **Privat:** aman untuk jadwal sekarang. Pantau di Settings → Billing kalau kamu menambah jadwal.
 
+## Jadwal tepat waktu dengan cron-job.org (disarankan)
+
+Jadwal bawaan GitHub sering **telat puluhan menit sampai berjam-jam, atau tidak jalan sama sekali**, terutama di pagi hari Asia (UTC 00–08) dan untuk repo baru. Jadwal di `signals.yml` sekarang hanya cadangan. Pemicu utama yang tepat waktu: [cron-job.org](https://cron-job.org) (gratis) yang memanggil GitHub tepat di menitnya.
+
+**1. Bikin token khusus (sekali saja)**
+GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token:
+- Repository access: **Only select repositories** → `botforma`
+- Permissions → Repository permissions → **Actions: Read and write** (yang lain biarkan)
+- Expiration: 1 tahun. Salin tokennya (hanya muncul sekali).
+
+Token ini cuma bisa menjalankan workflow di repo `botforma`, tidak bisa apa-apa lagi.
+
+**2. Buat 5 job di cron-job.org** (daftar gratis → Create cronjob). Semua job isinya sama, kecuali jadwal dan kata `mode`:
+
+- URL: `https://api.github.com/repos/mhmmdfrhn22/botforma/actions/workflows/signals.yml/dispatches`
+- Tab Advanced → Request method: **POST**
+- Headers:
+  - `Authorization` = `Bearer TOKEN_KAMU`
+  - `Accept` = `application/vnd.github+json`
+  - `Content-Type` = `application/json`
+- Request body: `{"ref":"main","inputs":{"mode":"premarket"}}` (ganti `premarket` sesuai tabel)
+- Time zone: **Asia/Jakarta**, hari Senin–Jumat
+
+| Job | Jam (WIB) | mode |
+|---|---|---|
+| Pagi | 08.20 | `premarket` |
+| Gap Down | 09.05, 09.20, 09.35, 09.50 | `intraday` |
+| Portofolio | tiap jam 10.05–15.05 | `intraday` |
+| BSJP | 15.25 | `bsjp` |
+| Rekap | 16.15 | `close` |
+
+Kalau berhasil, cron-job.org menunjukkan status **204**. Jadwal GitHub yang ikut jalan tidak bikin pesan dobel: pesan pagi, BSJP, dan rekap hanya terkirim sekali per hari, dan pesan yang sudah basi (misalnya BSJP yang baru jalan malam hari) otomatis tidak dikirim.
+
 ## Yang perlu kamu tahu
 
 - **Data dari Yahoo Finance** (gratis), sudah dicek cocok dengan data resmi IDX. Harga live-nya telat ±10–15 menit, ditambah jadwal GitHub yang bisa molor. Karena itu eksekusi Gap Down pakai Top Losers Stockbit jam 09.00, notif bot hanya cadangan. Selalu cek harga di Stockbit sebelum beli.
-- **Jadwal GitHub bisa molor** 5–20 menit saat server GitHub sibuk, kadang satu jadwal terlewat. Pesan BSJP dijadwalkan 15.40 supaya masih ada waktu sebelum pre-closing.
+- **Jadwal GitHub tidak bisa diandalkan** (lihat bagian cron-job.org di atas).
 - **Backtest bukan jaminan.** Edge Gap Down mengecil di 2025–2026 (+1,3–1,6%) dibanding 2022–2024 (+2,3–3,6%). Rekap 16.15 dan backtest mingguan memperlihatkan kalau edge-nya mulai hilang.
 - **Libur bursa:** sinyal intraday dan ringkasan sore otomatis diam kalau tidak ada candle hari itu. Pesan pagi jalan sebelum bursa buka jadi tidak bisa mendeteksi libur sendiri; isi tanggal libur di `holidays` di `config/settings.yaml` supaya ikut diam.
 - **Saham baru IPO / kode baru:** tambahkan ke `config/tickers.txt`. Saham dengan histori < 60 hari dilewati (indikatornya belum valid).

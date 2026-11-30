@@ -2,12 +2,17 @@ name: IDX Signals
 
 on:
   schedule:
-    # Semua jam di bawah dalam UTC. WIB = UTC+7.
-    - cron: "30 1 * * 1-5"              # 08.30 WIB  -> pagi: jual BSJP kemarin di pembukaan
-    - cron: "5,20,35,50 2 * * 1-5"      # 09.05-09.50 WIB -> sinyal Gap Down Rebound
-    - cron: "5 3-7 * * 1-5"             # 10.05-14.05 WIB tiap jam -> alert portofolio
-    - cron: "40 8 * * 1-5"              # 15.40 WIB  -> kandidat BSJP + pengingat jual posisi gap
-    - cron: "15 9 * * 1-5"              # 16.15 WIB  -> rekap hasil hari ini
+    # Cadangan saja: jadwal GitHub sering telat/terlewat di jam pagi Asia. Pemicu utama sebaiknya
+    # cron-job.org (lihat README). Pesan pagi/BSJP/rekap hanya terkirim sekali per hari.
+    # Semua jam di bawah dalam UTC. WIB = UTC+7. Menit sengaja tidak bulat (:00/:30 paling ramai).
+    - cron: "17 1 * * 1-5"              # 08.17 WIB  -> pagi
+    - cron: "41 1 * * 1-5"              # 08.41 WIB  -> pagi (cadangan)
+    - cron: "7,22,37,52 2 * * 1-5"      # 09.07-09.52 WIB -> sinyal Gap Down
+    - cron: "7 3-7 * * 1-5"             # 10.07-14.07 WIB tiap jam -> alert portofolio
+    - cron: "27 8 * * 1-5"              # 15.27 WIB  -> BSJP
+    - cron: "39 8 * * 1-5"              # 15.39 WIB  -> BSJP (cadangan)
+    - cron: "13 9 * * 1-5"              # 16.13 WIB  -> rekap
+    - cron: "43 9 * * 1-5"              # 16.43 WIB  -> rekap (cadangan)
   workflow_dispatch:
     inputs:
       mode:
@@ -55,9 +60,9 @@ jobs:
           PORTFOLIO_YAML: ${{ secrets.PORTFOLIO_YAML }}
           MODE: >-
             ${{ github.event_name == 'workflow_dispatch' && inputs.mode
-            || (github.event.schedule == '30 1 * * 1-5' && 'premarket')
-            || (github.event.schedule == '40 8 * * 1-5' && 'bsjp')
-            || (github.event.schedule == '15 9 * * 1-5' && 'close')
+            || ((github.event.schedule == '17 1 * * 1-5' || github.event.schedule == '41 1 * * 1-5') && 'premarket')
+            || ((github.event.schedule == '27 8 * * 1-5' || github.event.schedule == '39 8 * * 1-5') && 'bsjp')
+            || ((github.event.schedule == '13 9 * * 1-5' || github.event.schedule == '43 9 * * 1-5') && 'close')
             || 'intraday' }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force && '--force' || '' }}
         run: python -m idxbot.run --mode "$MODE" $FORCE

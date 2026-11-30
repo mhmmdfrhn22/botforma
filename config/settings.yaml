@@ -23,6 +23,13 @@ session:
   mon_thu: [["09:00", "12:00"], ["13:30", "15:50"]]
   fri: [["09:00", "11:30"], ["14:00", "15:50"]]
 
+# Jendela waktu (WIB) tiap jenis pesan. Kalau jadwal telat dan lewat jendela ini, pesan tidak dikirim
+# (misalnya pesan BSJP yang baru jalan jam 9 malam tidak ada gunanya). --force mengabaikan ini.
+windows:
+  premarket: ["06:00", "09:15"]
+  bsjp: ["15:15", "15:57"]
+  close: ["16:00", "23:59"]
+
 # Tanggal libur bursa (YYYY-MM-DD). Bot tidak kirim apa-apa di tanggal ini.
 # Sisa 2026 sudah diisi dari kalender resmi BEI. Tambahkan libur 2027 dari pengumuman BEI.
 holidays:
