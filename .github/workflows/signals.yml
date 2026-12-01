@@ -7,8 +7,8 @@ on:
     # Semua jam di bawah dalam UTC. WIB = UTC+7. Menit sengaja tidak bulat (:00/:30 paling ramai).
     - cron: "17 1 * * 1-5"              # 08.17 WIB  -> pagi
     - cron: "41 1 * * 1-5"              # 08.41 WIB  -> pagi (cadangan)
-    - cron: "7,22,37,52 2 * * 1-5"      # 09.07-09.52 WIB -> sinyal Gap Down
-    - cron: "7 3-7 * * 1-5"             # 10.07-14.07 WIB tiap jam -> alert portofolio
+    - cron: "8,23,38,53 2 * * 1-5"      # 09.08-09.53 WIB -> sinyal Gap Down
+    - cron: "8 3-7 * * 1-5"             # 10.08-14.08 WIB tiap jam -> alert portofolio
     - cron: "27 8 * * 1-5"              # 15.27 WIB  -> BSJP
     - cron: "39 8 * * 1-5"              # 15.39 WIB  -> BSJP (cadangan)
     - cron: "13 9 * * 1-5"              # 16.13 WIB  -> rekap
