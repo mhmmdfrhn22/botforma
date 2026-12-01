@@ -1,6 +1,6 @@
 # Modal & risiko -> dipakai untuk hitung jumlah lot di setiap sinyal
-capital: 2500000          # modal trading (Rp)
-risk_per_trade: 50000     # rugi maksimal per transaksi kalau kena SL (Rp)
+capital: 5500000           # modal trading (Rp)
+risk_per_trade: 55000      # target rugi maks per transaksi kalau kena SL (1% modal)
 
 # Fee Stockbit (sudah termasuk levy, PPN, PPh jual). Dipakai di backtest.
 fees:
