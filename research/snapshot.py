@@ -1,18 +1,32 @@
-"""Ambil bar 5 menit & harian hari ini untuk beberapa saham, simpan ke data/snap_*.csv."""
+"""Ambil bar harian (dan 5 menit kalau daftar pendek) lalu simpan ke data/snap_*.csv.
+Argumen 'ALL' = semua saham di config/tickers.txt, hanya bar harian 2 bulan."""
 import os, sys
 import pandas as pd
 import yfinance as yf
 
-tickers = [t.strip().upper() for t in sys.argv[1].split(",")]
-syms = [f"{t}.JK" for t in tickers]
+arg = sys.argv[1].strip()
 os.makedirs("data", exist_ok=True)
+if arg == "ALL":
+    from idxbot import config, data
+    raw = data.download(config.tickers(), period="3mo", chunk_size=150)
+    rows = []
+    for t, df in raw.items():
+        d = df[["Open", "High", "Low", "Close", "Volume"]].copy()
+        d.insert(0, "ticker", t)
+        rows.append(d.rename_axis("Date").reset_index())
+    pd.concat(rows).to_csv("data/snap_1d.csv", index=False)
+    pd.DataFrame().to_csv("data/snap_5m.csv", index=False)
+    print("ok ALL", len(rows))
+    sys.exit(0)
+tickers = [t.strip().upper() for t in arg.split(",")]
+syms = [f"{t}.JK" for t in tickers]
 m5 = yf.download(syms, period="2d", interval="5m", group_by="ticker", auto_adjust=False, progress=False, threads=False)
 d1 = yf.download(syms, period="10d", interval="1d", group_by="ticker", auto_adjust=False, progress=False, threads=False)
 rows5, rows1 = [], []
 for t, s in zip(tickers, syms):
     for frame, rows in ((m5, rows5), (d1, rows1)):
         try:
-            df = frame[s].dropna(how="all").copy()
+            df = frame[s].dropna(how="all").copy() if len(syms) > 1 else frame.dropna(how="all").copy()
         except KeyError:
             continue
         df.insert(0, "ticker", t)
