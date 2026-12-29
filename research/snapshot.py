@@ -6,9 +6,14 @@ import yfinance as yf
 
 arg = sys.argv[1].strip()
 os.makedirs("data", exist_ok=True)
-if arg == "ALL":
+if arg.startswith("ALL"):
     from idxbot import config, data
-    raw = data.download(config.tickers(), period="3mo", chunk_size=150)
+    period = arg.split(":", 1)[1] if ":" in arg else "3mo"
+    raw = data.download(config.tickers(), period=period, chunk_size=150)
+    idx = yf.download("^JKSE", period=period, interval="1d", auto_adjust=False, progress=False, threads=False)
+    if isinstance(idx.columns, pd.MultiIndex):
+        idx.columns = idx.columns.get_level_values(0)
+    idx[["Open", "High", "Low", "Close", "Volume"]].rename_axis("Date").reset_index().to_csv("data/snap_index.csv", index=False)
     rows = []
     for t, df in raw.items():
         d = df[["Open", "High", "Low", "Close", "Volume"]].copy()

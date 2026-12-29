@@ -21,6 +21,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout --orphan snapshot-data
           git rm -rq --cached .
-          git add -f data/snap_5m.csv data/snap_1d.csv
+          gzip -kf data/snap_1d.csv; touch data/snap_index.csv
+          git add -f data/snap_5m.csv data/snap_1d.csv.gz data/snap_index.csv
           git commit -qm "snapshot $(date -u +%FT%TZ)"
           git push -f origin snapshot-data
