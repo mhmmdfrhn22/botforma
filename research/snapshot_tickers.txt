@@ -1,1 +1,1 @@
-ALL:1y
+TLKM,BBRI,BMRI
