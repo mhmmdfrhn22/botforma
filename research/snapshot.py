@@ -25,7 +25,7 @@ if arg.startswith("ALL"):
     sys.exit(0)
 tickers = [t.strip().upper() for t in arg.split(",")]
 syms = [f"{t}.JK" for t in tickers]
-m5 = yf.download(syms, period="2d", interval="5m", group_by="ticker", auto_adjust=False, progress=False, threads=False)
+m5 = yf.download(syms, period="60d", interval="5m", group_by="ticker", auto_adjust=False, progress=False, threads=False)
 d1 = yf.download(syms, period="10d", interval="1d", group_by="ticker", auto_adjust=False, progress=False, threads=False)
 rows5, rows1 = [], []
 for t, s in zip(tickers, syms):
